@@ -406,21 +406,18 @@ function vistaPremiazione() {
     }
     case 'clAd': {
       if (!R) return attesaRisultati();
-      const righe = R.adulti, vis = T.podioVisibile || 0, segno = v => v == null ? '–' : (v > 0 ? '+' : '') + v;
-      const gradino = (pos, h) => {
-        const a = righe[pos - 1], vede = a && vis >= 4 - pos, p = a && pers(a.persona_id);
-        return `<div class="gradino g${pos}">
-          <div class="gtesta">${vede ? `<div class="pop">${av(p, pos === 1 ? 150 : 120)}</div><div class="f" style="font-size:${pos === 1 ? 32 : 26}px;margin-top:8px">${esc(nomeCompleto(p))}</div><div class="s" style="font-size:20px">${a.totale} punti</div>` : `<div class="gmist">?</div>`}</div>
-          <div class="gbase" style="height:${h}px"><span>${pos}</span></div></div>`;
-      };
-      const resto = righe.slice(3, 14);
-      return `<div style="position:absolute;inset:0;display:flex;flex-direction:column;padding:24px 40px 70px">
-        <div class="t in" style="font-size:58px;text-align:center">Classifica <span class="acc">finale</span></div>
-        <div style="flex:1;display:flex;gap:30px;align-items:flex-end;min-height:0">
-          <div class="podio">${gradino(2, 150)}${gradino(1, 210)}${gradino(3, 110)}</div>
-          ${resto.length ? `<table class="cl in2" style="width:420px;font-size:20px;align-self:center"><tr><th>Pos.</th><th>Nome</th><th class="n">Totale</th></tr>
-            ${resto.map((a, k) => `<tr><td>${k + 4}</td><td><b>${esc(nomeCompleto(pers(a.persona_id)))}</b></td><td class="n f">${a.totale}</td></tr>`).join('')}</table>` : ''}
-        </div></div>`;
+      const righe = R.adulti.slice(0, 12), vis = T.podioVisibile || 0, se = T.serata;
+      const segno = v => v == null ? '–' : (v > 0 ? '+' : '') + v;
+      const medaglia = ['#FFC857', '#D9DEEA', '#E0A06A'];
+      return `<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px 40px 76px">
+        <div class="t in" style="font-size:54px">Classifica <span class="acc">finale</span></div>
+        <div class="s in" style="font-size:18px;margin:6px 0 12px">Pigiama = stelle ricevute · Pronostici = +${se.punti_pronostico} per ogni pronostico giusto · Jolly = +${se.punti_jolly_vinto} se vinci, ${se.punti_jolly_perso} se perdi</div>
+        <table class="cl clfin"><tr><th>Pos.</th><th>Nome</th><th class="n">Pigiama</th><th class="n">Pronostici</th><th class="n">Jolly</th><th class="n">Totale</th></tr>
+        ${righe.map((a, k) => {
+          const pos = k + 1, podio = pos <= 3, vede = !podio || vis >= 4 - pos, p = pers(a.persona_id), col = podio ? medaglia[k] : '';
+          if (!vede) return `<tr class="nascosta" style="--m:${col}"><td><span class="pos">${pos}</span></td><td colspan="5" class="mist">? ? ?</td></tr>`;
+          return `<tr class="${podio ? 'podiorig' : ''}${podio && vis === 4 - pos ? ' appena' : ''}" style="--m:${col}"><td><span class="pos">${pos}</span></td><td><div class="row" style="gap:10px">${podio ? av(p, 40) : ''}<b>${esc(nomeCompleto(p))}</b></div></td><td class="n">${a.pigiama}</td><td class="n">${segno(a.pronostico)}</td><td class="n" style="color:${a.jolly > 0 ? 'var(--ok)' : a.jolly < 0 ? 'var(--bad)' : ''}">${segno(a.jolly)}</td><td class="n f tot">${a.totale}</td></tr>`;
+        }).join('')}</table></div>`;
     }
     case 'clFam': {
       if (!R) return attesaRisultati();
