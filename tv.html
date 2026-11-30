@@ -92,6 +92,25 @@ input.txt{padding:13px 14px;border-radius:12px;border:1px solid var(--line);back
 .lights.amore{background:linear-gradient(180deg,rgba(90,30,70,0),rgba(90,30,70,.6) 55%,#4A1E3E)}
 .cuorelux{position:absolute;transform:translateX(-50%);animation:brilla 2.4s ease-in-out infinite;line-height:0}
 @media (prefers-reduced-motion:reduce){.cuore-batte,.cuorelux{animation:none}}
+
+/* 10 pregi in 30 secondi */
+.pregi-scena{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;padding-top:22px;text-align:center}
+.pregi-mezzo{display:flex;align-items:center;justify-content:center;gap:56px;margin-top:18px}
+.pav{display:flex;flex-direction:column;align-items:center;gap:10px;transition:transform .5s cubic-bezier(.2,.9,.3,1.3)}
+.pring{position:relative;width:310px;height:310px}
+.pring circle{transition:stroke-dashoffset .9s linear,stroke .4s}
+.pnum{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.pnum .f{font-size:116px;line-height:1;color:var(--acc)}
+.pslots{display:flex;gap:16px;margin-top:30px}
+.pslot{width:86px;height:86px;border-radius:50%;border:3px dashed rgba(255,246,229,.3);display:flex;align-items:center;justify-content:center;font-family:Fredoka;font-weight:700;font-size:30px;color:rgba(255,246,229,.35);transition:background .3s,border-color .3s,color .3s}
+.pslot.on{background:linear-gradient(180deg,#FFD47E,#FFC145);border:3px solid #FFC857;color:#1B2346;box-shadow:0 0 24px rgba(255,200,87,.55)}
+.pslot.boom{animation:boom .55s cubic-bezier(.2,1.6,.3,1)}
+@keyframes boom{0%{transform:scale(.4)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
+.pbanner{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;transform:rotate(-5deg);animation:sparisce .6s 1.6s forwards;z-index:5}
+.pbanner.fisso{animation:none}
+.pbanner>div{font-family:Fredoka;font-weight:700;font-size:96px;color:#1B2346;background:linear-gradient(180deg,#FFD47E,#FFC145);padding:10px 44px;border-radius:28px;box-shadow:0 20px 60px rgba(0,0,0,.45);display:flex;flex-direction:column;align-items:center}
+.pbanner small{font-size:34px;margin-top:4px}
+@media (prefers-reduced-motion:reduce){.pslot.boom{animation:none}}
 </style>
 </head>
 <body>

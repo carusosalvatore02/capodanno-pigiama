@@ -526,9 +526,56 @@ function cuoriGiro() {
 function cuoriAvvia(on) { cuoriPrepara(); CU.attivo = on; if (on && !CU.raf && !matchMedia('(prefers-reduced-motion: reduce)').matches) CU.raf = requestAnimationFrame(cuoriGiro); }
 function cuoriEsplosione(n, x, y) { cuoriPrepara(); for (let i = 0; i < n; i++) CU.p.push(cuoreNuovo(true, x == null ? 640 : x, y == null ? 330 : y)); if (!CU.raf) CU.raf = requestAnimationFrame(cuoriGiro); }
 
+// ---------------------------------------------------------------- 10 pregi in 30 secondi
+function vistaPregi(p, s, tv) {
+  const q = partnerDi(p);
+  const slot = Array.from({ length: 10 }, (_, i) => `<div class="pslot" data-n="${i + 1}"><span>${i + 1}</span></div>`).join('');
+  return `<div id="pregiscena" class="pregi-scena">
+    <div class="f in" style="font-size:54px;color:var(--acc)">10 pregi in 30 secondi!</div>
+    <div class="s in2" style="font-size:26px;margin-top:2px">${q ? `${esc(nome(p))} elenca i pregi di ${esc(nome(q))}` : `${esc(nome(p))} elenca i suoi pregi… se li trova!`}</div>
+    <div class="pregi-mezzo in2">
+      <div class="pav">${av(p, 190)}<div class="f" style="font-size:32px">${esc(nome(p))}</div></div>
+      <div class="pring"><svg viewBox="0 0 310 310" width="310" height="310"><circle cx="155" cy="155" r="134" fill="none" stroke="rgba(255,246,229,.12)" stroke-width="20"/>
+        <circle id="pregiArco" cx="155" cy="155" r="134" fill="none" stroke="#FFC857" stroke-width="20" stroke-linecap="round" transform="rotate(-90 155 155)" stroke-dasharray="842" stroke-dashoffset="0"/></svg>
+        <div class="pnum"><div id="pregiSec" class="f">30</div><div id="pregiConta" class="s" style="font-size:24px">0 / 10</div></div></div>
+      ${q ? `<div class="pav" id="pregiPartner">${av(q, 190)}<div class="f" style="font-size:32px">${esc(nome(q))}</div></div>` : '<div style="width:190px"></div>'}
+    </div>
+    <div class="pslots in3" id="pregiSlots">${slot}</div>
+    <div id="pregiBanner"></div>
+  </div>${luci()}`;
+}
+const FRASI_PREGI = { 3: 'Bel colpo!', 5: 'Metà strada!', 7: 'Che ritmo!', 8: 'Ancora due!', 9: 'L\'ultimo!' };
+function bannerPregi(testo, sotto, fisso) {
+  const b = $('pregiBanner'); if (!b) return;
+  b.innerHTML = `<div class="pbanner ${fisso ? 'fisso' : ''}"><div class="pop">${testo}${sotto ? `<small>${sotto}</small>` : ''}</div></div>`;
+}
+function disegnaPregi() {
+  const t = T.timer, tot = (t && t.sec) || 30, resta = t ? Math.max(0, t.resta) : tot, n = t ? t.count : 0;
+  const arco = $('pregiArco'), sec = $('pregiSec'), conta = $('pregiConta');
+  const fatto = n >= 10, scaduto = t && resta <= 0 && !fatto, urgente = t && resta <= 5 && !fatto && !scaduto;
+  if (arco) { arco.setAttribute('stroke-dashoffset', String(842 * (1 - resta / tot))); arco.setAttribute('stroke', fatto ? '#7FE0A0' : urgente || scaduto ? '#FF6B6B' : resta <= 12 ? '#FF9EB1' : '#FFC857'); }
+  if (sec) { sec.textContent = fatto ? '10!' : resta; sec.className = 'f' + (urgente ? ' pulse' : ''); sec.style.color = fatto ? '#7FE0A0' : urgente || scaduto ? '#FF6B6B' : ''; }
+  if (conta) conta.textContent = `${n} / 10`;
+  document.querySelectorAll('#pregiSlots .pslot').forEach((el, i) => el.classList.toggle('on', i < n));
+  const pp = $('pregiPartner'); if (pp) pp.style.transform = `scale(${1 + Math.min(n, 10) * .025})`;
+  // effetti quando sale il conteggio
+  const prima = T.pregiUltimo == null ? 0 : T.pregiUltimo;
+  if (t && n > prima) {
+    const slot = document.querySelector(`#pregiSlots .pslot[data-n="${n}"]`); if (slot) { slot.classList.remove('boom'); void slot.offsetWidth; slot.classList.add('boom'); }
+    tono(523 * Math.pow(2, (n - 1) / 12 * 2), 0, .22, 'triangle', .14);
+    if (n >= 10) { bannerPregi('10 e lode!', 'Partner da sposare… di nuovo!', true); suoni.applausi(); fuochi(); }
+    else if (FRASI_PREGI[n]) bannerPregi(FRASI_PREGI[n]);
+  }
+  if (scaduto && T.pregiScaduto !== t.id) {
+    T.pregiScaduto = t.id;
+    bannerPregi(`Tempo scaduto! ${n} su 10`, n <= 3 ? 'Stasera si dorme sul divano…' : n <= 6 ? 'Si può fare di meglio!' : 'Quasi! Ci accontentiamo', true);
+  }
+  T.pregiUltimo = t ? n : 0;
+}
 function vistaPegno(s, tv) {
   const p = pers(s.pid), pg = pegnoCorrente(s, tv);
   if (eAmore(pg)) return vistaAmore(p, s, tv);
+  if (pg && pg.supporto === 'pregi') return vistaPregi(p, s, tv);
   const carte = pg && ['mimo', 'canzone'].includes(pg.supporto);
   const indovinato = carte && tv.indovinato && tv.indovinato.testo;
   // karaoke: i titoli occupano tutto lo schermo, così scelgono tutti
@@ -771,6 +818,7 @@ function disegna() {
   }
   disegnaTimer();
   scenaOmini();
+  if ($('pregiscena')) disegnaPregi();
   // dichiarazione d'amore: sfondo romantico e cuori che salgono
   const romantico = !!$('scena').querySelector('.amore-scena');
   $('stage').classList.toggle('romantico', romantico); cuoriAvvia(romantico);
@@ -857,7 +905,7 @@ function giraRuota(spin) {
 }
 function avviaTimer(t) {
   fermaTimer();
-  T.timer = { id: t.id, resta: t.sec, target: t.target || 0, count: t.count || 0 };
+  T.timer = { id: t.id, sec: t.sec, resta: t.sec, target: t.target || 0, count: t.count || 0 }; T.pregiUltimo = t.count || 0;
   T.timerIv = setInterval(() => {
     T.timer.resta--;
     if (T.timer.resta <= 5 && T.timer.resta > 0) suoni.tic();
@@ -868,6 +916,7 @@ function avviaTimer(t) {
 }
 function fermaTimer() { if (T.timerIv) clearInterval(T.timerIv); T.timerIv = null; T.timer = null; }
 function disegnaTimer() {
+  if ($('pregiscena')) return disegnaPregi();
   const box = $('timerbox'); if (!box) return;
   const t = T.timer; if (!t) { box.innerHTML = ''; return; }
   const fallito = t.resta <= 0 && t.target && t.count < t.target, riuscito = t.target && t.count >= t.target;
