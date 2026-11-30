@@ -148,10 +148,10 @@ create table public.categorie (
   ordine  int not null
 );
 insert into public.categorie (id, nome, ordine) values
-  (1, 'Il pigiama più bello', 1),
-  (2, 'Il più divertente',    2),
-  (3, 'Pigiama da Ricovero',  3),
-  (4, 'Pigiama da Castità',   4);
+  (1, 'Il pigiama più bello', 4),
+  (2, 'Il più divertente',    3),
+  (3, 'Pigiama da Ricovero',  1),
+  (4, 'Pigiama da Castità',   2);
 
 -- ---------------------------------------------------------------------
 -- 6. PRONOSTICI E JOLLY
@@ -160,7 +160,8 @@ create table public.pronostici (
   votante_id    uuid not null references public.persone(id) on delete cascade,
   categoria_id  int  not null references public.categorie(id),
   persona_id    uuid not null references public.persone(id) on delete cascade,
-  primary key (votante_id, categoria_id)
+  primary key (votante_id, categoria_id),
+  constraint pronostici_una_persona_un_premio unique (votante_id, persona_id)
 );
 
 create table public.pronostici_famiglia (
@@ -234,9 +235,7 @@ begin
   if fase_attuale() <> 'votazioni' then
     raise exception 'Le votazioni non sono aperte';
   end if;
-  if tg_op in ('UPDATE','DELETE') and old.confermato then
-    raise exception 'Questo voto è già confermato';
-  end if;
+  -- anche i voti confermati si possono cambiare finché le votazioni sono aperte
   if tg_op = 'DELETE' then return old; end if;
 
   select * into v from persone where id = new.votante_id;
@@ -373,15 +372,15 @@ end $$;
 create table public.pegni (
   id        serial primary key,
   testo     text not null,
-  supporto  text check (supporto in ('timer60','timer30','pregi','karaoke','mimo','canzone')),
+  supporto  text check (supporto in ('timer60','timer30','pregi','karaoke','mimo','canzone','amore')),
   attivo    boolean not null default true
 );
 insert into public.pegni (testo, supporto) values
   ('Indossa il pigiama d''emergenza', null),
   ('Discorso di auguri improvvisato, in rima, di almeno 1 minuto', 'timer60'),
-  ('Karaoke: canzone scelta dai bimbi', 'karaoke'),
+  ('Karaoke: la canzone la scegliete tutti', 'karaoke'),
   ('Mimo: pesca una carta e mima un film', 'mimo'),
-  ('Dichiarazione d''amore teatrale al partner, in ginocchio', null),
+  ('Dichiarazione d''amore teatrale al partner, in ginocchio', 'amore'),
   ('Cappello da notte fino a fine serata', null),
   ('Televendita: vendi una pantofola in 30 secondi', 'timer30'),
   ('10 pregi del partner in 30 secondi', 'pregi'),
@@ -705,8 +704,162 @@ grant execute on function public.mio_id(), public.mia_famiglia(), public.is_admi
                           public.chiudi_spareggio(), public.avanzamento(), public.risultati()
   to authenticated;
 
+-- ---------------------------------------------------------------------
+-- 16. REIMPOSTA PIN (solo organizzatore)
+-- ---------------------------------------------------------------------
+create or replace function public.reimposta_pin(p_persona uuid, p_pin text)
+returns void
+language plpgsql security definer
+set search_path = public, extensions, auth
+as $$
+declare u uuid;
+begin
+  if not public.is_admin() then raise exception 'Solo l''organizzatore'; end if;
+  if p_pin !~ '^[0-9]{6}$' then raise exception 'Il PIN deve avere 6 cifre'; end if;
+  select user_id into u from public.persone where id = p_persona;
+  if u is null then raise exception 'Questa persona non ha un account'; end if;
+  update auth.users
+     set encrypted_password = crypt(p_pin, gen_salt('bf')), updated_at = now()
+   where id = u;
+end $$;
+
+revoke execute on function public.reimposta_pin(uuid, text) from public, anon;
+grant execute on function public.reimposta_pin(uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 17. OMINI ANIMATI
+-- ---------------------------------------------------------------------
+
+-- Voce dell'omino (solo adulti: m = maschile, f = femminile; i bimbi hanno la voce da bimbo)
+alter table public.persone add column if not exists voce text check (voce in ('m', 'f'));
+
+-- Pigiama natalizio assegnato a caso (0..7), uguale su tutti i telefoni
+alter table public.persone add column if not exists pigiama int not null default floor(random() * 8)::int;
+
+-- Foto del viso dei bimbi (per gli adulti il viso è già in foto_path;
+-- per i bimbi foto_path resta la foto in pigiama scattata all'arrivo)
+alter table public.persone add column if not exists viso_path text;
+
+-- Quanti iscritti ci sono: serve alla schermata di accesso per disegnare
+-- altrettanti omini con la faccina disegnata (nessuna foto, nessun nome)
+create or replace function public.conteggio_omini()
+returns int
+language sql stable security definer set search_path = public
+as $$ select count(*)::int from persone $$;
+
+revoke execute on function public.conteggio_omini() from public;
+grant execute on function public.conteggio_omini() to anon, authenticated;
+
 -- =====================================================================
 -- FINE. Dopo esserti iscritto dall'app, rendi admin il tuo account con:
 --   update public.persone set is_admin = true
 --   where user_id = (select id from auth.users where email = 'LA-TUA-EMAIL');
 -- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 18. MESSAGGI DI AUGURI E ORA UFFICIALE
+-- ---------------------------------------------------------------------
+alter table public.persone add column if not exists auguri text;
+alter table public.persone add constraint persone_auguri_lunghezza check (auguri is null or char_length(auguri) <= 160);
+create or replace function public.ora_server() returns timestamptz language sql stable as $$ select now() $$;
+grant execute on function public.ora_server() to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 22. REGIA: ACCOUNT DEGLI INVITATI
+-- ---------------------------------------------------------------------
+create or replace function public.accessi()
+returns table (persona_id uuid, utente text)
+language plpgsql security definer
+set search_path = public, auth
+as $$
+begin
+  if not public.is_admin() then raise exception 'Solo l''organizzatore'; end if;
+  return query
+    select p.id, case when u.email like '%@pigiama.it' then replace(u.email, '@pigiama.it', '') else u.email end::text
+    from public.persone p join auth.users u on u.id = p.user_id;
+end $$;
+
+create or replace function public.imposta_accesso(p_persona uuid, p_utente text, p_pin text default null)
+returns void
+language plpgsql security definer
+set search_path = public, extensions, auth
+as $$
+declare per public.persone; v uuid; e text;
+begin
+  if not public.is_admin() then raise exception 'Solo l''organizzatore'; end if;
+  select * into per from public.persone where id = p_persona;
+  if per.id is null then raise exception 'Persona non trovata'; end if;
+  if per.tipo <> 'adulto' then raise exception 'Solo gli adulti hanno un account'; end if;
+
+  e := lower(trim(coalesce(p_utente, '')));
+  if e !~ '@' then
+    if e !~ '^[a-z0-9][a-z0-9._-]{2,39}$' then
+      raise exception 'Nome utente non valido: solo lettere minuscole, numeri e punto (es. mario.rossi)';
+    end if;
+    e := e || '@pigiama.it';
+  end if;
+  if p_pin is not null and p_pin !~ '^[0-9]{6}$' then raise exception 'Il PIN deve avere 6 cifre'; end if;
+  if exists (select 1 from auth.users where lower(email) = e and id is distinct from per.user_id) then
+    raise exception 'Questo nome utente è già usato da un altro invitato';
+  end if;
+
+  if per.user_id is null then
+    if p_pin is null then raise exception 'Per creare l''account serve un PIN di 6 cifre'; end if;
+    v := gen_random_uuid();
+    insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+                            raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+                            confirmation_token, email_change, email_change_token_new, recovery_token)
+    values ('00000000-0000-0000-0000-000000000000', v, 'authenticated', 'authenticated', e,
+            crypt(p_pin, gen_salt('bf')), now(),
+            '{"provider":"email","providers":["email"]}', '{}', now(), now(), '', '', '', '');
+    insert into auth.identities (provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+    values (v::text, v, jsonb_build_object('sub', v::text, 'email', e, 'email_verified', true), 'email', now(), now(), now());
+    update public.persone set user_id = v where id = per.id;
+  else
+    update auth.users
+       set email = e,
+           encrypted_password = case when p_pin is null then encrypted_password else crypt(p_pin, gen_salt('bf')) end,
+           updated_at = now()
+     where id = per.user_id;
+    update auth.identities
+       set identity_data = coalesce(identity_data, '{}'::jsonb) || jsonb_build_object('email', e), updated_at = now()
+     where user_id = per.user_id and provider = 'email';
+  end if;
+end $$;
+
+create or replace function public.elimina_persona(p_persona uuid)
+returns void
+language plpgsql security definer
+set search_path = public, auth
+as $$
+declare u uuid;
+begin
+  if not public.is_admin() then raise exception 'Solo l''organizzatore'; end if;
+  if p_persona = public.mio_id() then raise exception 'Non puoi eliminare te stesso'; end if;
+  select user_id into u from public.persone where id = p_persona;
+  delete from public.persone where id = p_persona;
+  if u is not null then delete from auth.users where id = u; end if;
+end $$;
+
+create or replace function public.elimina_famiglia(p_famiglia uuid)
+returns void
+language plpgsql security definer
+set search_path = public, auth
+as $$
+declare utenti uuid[];
+begin
+  if not public.is_admin() then raise exception 'Solo l''organizzatore'; end if;
+  if p_famiglia = public.mia_famiglia() then raise exception 'Non puoi eliminare la tua famiglia'; end if;
+  select array_agg(user_id) into utenti from public.persone where famiglia_id = p_famiglia and user_id is not null;
+  delete from public.famiglie where id = p_famiglia;
+  if utenti is not null then delete from auth.users where id = any (utenti); end if;
+end $$;
+
+revoke execute on function public.accessi() from public, anon;
+revoke execute on function public.imposta_accesso(uuid, text, text) from public, anon;
+revoke execute on function public.elimina_persona(uuid) from public, anon;
+revoke execute on function public.elimina_famiglia(uuid) from public, anon;
+grant execute on function public.accessi() to authenticated;
+grant execute on function public.imposta_accesso(uuid, text, text) to authenticated;
+grant execute on function public.elimina_persona(uuid) to authenticated;
+grant execute on function public.elimina_famiglia(uuid) to authenticated;
