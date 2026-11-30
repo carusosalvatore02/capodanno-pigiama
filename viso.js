@@ -4,6 +4,11 @@
    - camera: fotocamera frontale con l'ovale sopra, poi ritocco
    - galleria: scelta della foto, poi ritocco (sposta, zoom, ruota con le dita)
    Il risultato è un JPG 480×600 (4:5) con il viso che riempie l'ovale.
+   Opzioni in più:
+   - file: apre subito questa foto nel ritocco
+   - giaRitagliata: la foto è già un viso ritagliato (si riparte dallo stesso taglio)
+   - rettangolo: true → cornice rettangolare (foto di famiglia, bimbi in pigiama),
+     con scelta del formato (come l'originale, verticale, quadrata, orizzontale)
    ===================================================================== */
 (() => {
 'use strict';
@@ -33,7 +38,15 @@ function stile() {
 }
 
 // Misure dell'area di lavoro e dell'ovale
-function misure() {
+function misure(rapp) {
+  if (rapp) {
+    // cornice rettangolare: rapp = larghezza / altezza
+    const maxW = Math.min(window.innerWidth - 32, 420), maxH = Math.max(220, window.innerHeight - 330);
+    let W = maxW, H = Math.round(W / rapp * 1.12);
+    if (H > maxH) { H = maxH; W = Math.min(maxW, Math.round(H / 1.12 * rapp)); }
+    const fw = Math.min(W * .9, (H / 1.12) * rapp), fh = fw / rapp;
+    return { W, H, rx: fw / 2, ry: fh / 2, cx: W / 2, cy: H / 2, rett: true };
+  }
   const w = Math.min(window.innerWidth - 32, 420);
   const h = Math.min(Math.round(w * 1.25), window.innerHeight - 290);
   const W = Math.round(Math.min(w, h / 1.25));
@@ -42,6 +55,10 @@ function misure() {
   return { W, H, rx, ry, cx: W / 2, cy: H / 2 };
 }
 function maschera(m) {
+  if (m.rett) return `<svg class="vz-mask" viewBox="0 0 ${m.W} ${m.H}" width="${m.W}" height="${m.H}" aria-hidden="true">
+    <path fill="rgba(11,16,48,.62)" fill-rule="evenodd" d="M0 0H${m.W}V${m.H}H0Z M${m.cx - m.rx} ${m.cy - m.ry}h${2 * m.rx}v${2 * m.ry}h${-2 * m.rx}Z"/>
+    <rect x="${m.cx - m.rx}" y="${m.cy - m.ry}" width="${2 * m.rx}" height="${2 * m.ry}" fill="none" stroke="#FFC857" stroke-width="3" stroke-dasharray="10 8"/>
+  </svg>`;
   return `<svg class="vz-mask" viewBox="0 0 ${m.W} ${m.H}" width="${m.W}" height="${m.H}" aria-hidden="true">
     <path fill="rgba(11,16,48,.62)" fill-rule="evenodd" d="M0 0H${m.W}V${m.H}H0Z M${m.cx - m.rx} ${m.cy} a${m.rx} ${m.ry} 0 1 0 ${2 * m.rx} 0 a${m.rx} ${m.ry} 0 1 0 ${-2 * m.rx} 0Z"/>
     <ellipse cx="${m.cx}" cy="${m.cy}" rx="${m.rx}" ry="${m.ry}" fill="none" stroke="#FFC857" stroke-width="3" stroke-dasharray="10 8"/>
@@ -120,18 +137,23 @@ function apri(opz) {
     }
 
     // ---------------------------------------------------- ritocco
-    function editor(img, giaCentrata) {
-      const m = misure();
+    let rapp = null;   // formato della cornice rettangolare (larghezza / altezza)
+    function editor(img, giaCentrata, prima) {
+      if (opz.rettangolo && !rapp) rapp = img.width / img.height;
+      const m = misure(opz.rettangolo ? rapp : 0);
+      const fmt = opz.rettangolo ? [['orig', 'Originale', img.width / img.height], ['vert', 'Verticale', 3 / 4], ['quad', 'Quadrata', 1], ['oriz', 'Orizzontale', 4 / 3]] : [];
       el.innerHTML = `<h2>${titolo}</h2><p>Sposta con un dito, ingrandisci e ruota con due dita</p>
         <div class="vz-area" style="width:${m.W}px;height:${m.H}px"><canvas width="${m.W * 2}" height="${m.H * 2}"></canvas>${maschera(m)}</div>
+        ${fmt.length ? `<div class="vz-row">${fmt.map(([k, t, r]) => `<button class="vz-btn" style="min-height:40px;font-size:13px;${Math.abs(r - rapp) < .01 ? 'background:#FFC857;color:#1B2346;border-color:#FFC857' : ''}" data-v="fmt" data-r="${r}">${t}</button>`).join('')}</div>` : ''}
         <div class="vz-slider"><span>Zoom</span><input type="range" min="0.3" max="5" step="0.01" data-v="zoom"></div>
         <div class="vz-slider"><span>Ruota</span><input type="range" min="-180" max="180" step="1" value="0" data-v="ruota"><button class="vz-btn" style="flex:0 0 52px;min-height:40px" data-v="r90" aria-label="Ruota di 90 gradi">⟳</button></div>
         <div class="vz-row">${opz.modo === 'camera' ? '<button class="vz-btn" data-v="rifai">Rifai</button>' : '<label class="vz-btn">Altra foto<input type="file" accept="image/*" data-v="file"></label>'}<button class="vz-btn" data-v="annulla">Annulla</button><button class="vz-btn pri" data-v="ok">Conferma</button></div>`;
       const cv = el.querySelector('canvas'), g = cv.getContext('2d');
       const iw = img.width, ih = img.height;
       // stato: centro dell'immagine (in px dell'area), scala, rotazione in gradi
-      const base = Math.max((m.ry * 2 * 1.15) / ih, (m.rx * 2 * 1.15) / iw);
-      const S = { x: m.cx, y: m.cy, s: giaCentrata ? Math.max(m.W / iw, m.H / ih) : base, r: 0 };
+      // giaRitagliata / rettangolo: la foto riempie esattamente la cornice; viso nuovo: un po' più grande dell'ovale
+      const base = (opz.giaRitagliata || m.rett) ? Math.max((m.rx * 2) / iw, (m.ry * 2) / ih) : Math.max((m.ry * 2 * 1.15) / ih, (m.rx * 2 * 1.15) / iw);
+      const S = prima ? { x: m.cx + prima.dx, y: m.cy + prima.dy, s: base * prima.z, r: prima.r } : { x: m.cx, y: m.cy, s: giaCentrata ? Math.max(m.W / iw, m.H / ih) : base, r: 0 };
       const zoom = el.querySelector('[data-v="zoom"]'), ruota = el.querySelector('[data-v="ruota"]');
       const sync = () => { zoom.value = (S.s / base).toFixed(2); ruota.value = Math.round(((S.r + 540) % 360) - 180); };
       function disegna(ctx, k, ox, oy) {
@@ -169,10 +191,12 @@ function apri(opz) {
         if (v === 'annulla') chiudi(null);
         if (v === 'rifai') camera();
         if (v === 'r90') { S.r += 90; sync(); ridisegna(); }
+        if (v === 'fmt') { rapp = +b.dataset.r; editor(img, false, { dx: S.x - m.cx, dy: S.y - m.cy, z: S.s / base, r: S.r }); }
         if (v === 'ok') {
           // ritaglio: il rettangolo che contiene l'ovale, in uscita 480×600
-          const out = document.createElement('canvas'); out.width = OUT_W; out.height = OUT_H;
-          const k = OUT_W / (2 * m.rx);
+          const ow = m.rett ? Math.round(rapp >= 1 ? 1400 : 1400 * rapp) : OUT_W, oh = m.rett ? Math.round(ow / rapp) : OUT_H;
+          const out = document.createElement('canvas'); out.width = ow; out.height = oh;
+          const k = ow / (2 * m.rx);
           disegna(out.getContext('2d'), k, m.cx - m.rx, m.cy - m.ry);
           out.toBlob(b2 => chiudi(b2), 'image/jpeg', 0.86);
         }

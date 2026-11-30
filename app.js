@@ -27,7 +27,7 @@ const S = {
   screen: 'loading',          // loading | config | login | wizard | chiuse | main
   tab: 'home',
   session: null, me: null, fam: null, members: [], serata: null, categorie: [],
-  login: { step: giaEntrato() ? 'accedi' : 'nuovo', email: '', err: '', busy: false }, passkey: null,
+  login: { step: 'accedi', email: '', err: '', busy: false }, passkey: null,
   wiz: null, sheet: null, urls: {}, busy: false, channel: null, caricando: false
 };
 const app = document.getElementById('app');
@@ -1029,7 +1029,56 @@ async function caricaAdmin() {
   ]);
   Object.assign(A, { famiglie, persone, pegni, carte, brani, cat, caricato: true });
   S.serata = serata;
-  await Promise.all([aggiornaAvanzamento(false), preparaUrl([...famiglie.map(f => f.foto_path), ...persone.map(p => p.foto_path)])]);
+  try { A.utenti = Object.fromEntries((await q(sb.rpc('accessi'))).map(r => [r.persona_id, r.utente])); }
+  catch (e) { A.utenti = A.utenti || {}; console.warn('accessi', e); }
+  await Promise.all([aggiornaAvanzamento(false), preparaUrl([...famiglie.map(f => f.foto_path), ...persone.map(p => p.foto_path), ...persone.map(p => p.viso_path)])]);
+}
+// ---- regia: nomi utente, PIN e foto di tutti
+function utenteSuggerito(nome, cognome) {
+  const pulito = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const base = [pulito(nome), pulito(cognome)].filter(Boolean).join('.') || 'invitato';
+  const usati = new Set(Object.values(S.adm.utenti || {}));
+  let u = base, i = 2; while (usati.has(u)) u = base + (i++);
+  return u;
+}
+function pinCasuale() {
+  const n = new Uint32Array(1);
+  for (;;) { crypto.getRandomValues(n); const p = String(n[0] % 1e6).padStart(6, '0'); if (new Set(p).size >= 4) return p; }
+}
+// quali foto ha una persona o una famiglia: [campo, etichetta, forma]
+function fotoDi(tipo, x) {
+  if (tipo === 'f') return [['foto_path', 'Foto di famiglia', 'rett']];
+  return x.tipo === 'bimbo' ? [['viso_path', 'Viso (per l\'omino)', 'ovale'], ['foto_path', 'Foto in pigiama', 'rett']] : [['foto_path', 'Viso', 'ovale']];
+}
+function sezioneFoto(tipo, x) {
+  if (!x) return '<p class="tiny mute">Le foto si aggiungono dopo aver salvato.</p>';
+  return `<div class="card col"><b>Foto</b>${fotoDi(tipo, x).map(([c, et, forma]) => {
+    const path = x[c], url = path && S.urls[path], key = tipo + ':' + c;
+    return `<div class="member" style="align-items:center;flex-wrap:wrap">
+      <span class="av" style="width:64px;height:${forma === 'ovale' ? 80 : 64}px;border-radius:${forma === 'ovale' ? '50%' : '12px'};flex:none">${url ? `<img src="${esc(url)}" alt="" style="width:100%;height:100%;object-fit:cover">` : '<span class="tiny mute">nessuna</span>'}</span>
+      <div class="grow col" style="gap:6px"><b class="small">${esc(et)}</b><div class="chips">
+        ${url ? `<button class="chip" data-a="adfotoritocca" data-v="${key}">Ritocca / ruota</button>` : ''}
+        <label class="chip filebtn">${path ? 'Sostituisci' : 'Aggiungi'}<input type="file" accept="image/*" data-file="adfoto" data-v="${key}"></label>
+        ${path ? `<button class="chip" data-a="adfotodel" data-v="${key}" style="color:var(--pink)">${S.sheet && S.sheet.confFoto === key ? 'Sicuro? Tocca ancora' : 'Elimina'}</button>` : ''}
+      </div></div></div>`;
+  }).join('')}<span class="tiny mute">Ritocca: sposta, ingrandisci o rimpicciolisci, ruota e scegli il formato.</span></div>`;
+}
+async function fotoAdmin(key, file) {
+  const s = S.sheet, [tipo, campo] = key.split(':');
+  const x = tipo === 'f' ? famDi(s.id) : personaDi(s.id);
+  const forma = fotoDi(tipo, x).find(f => f[0] === campo)[2];
+  if (!file) { const r = await fetch(S.urls[x[campo]]); if (!r.ok) throw new Error('Non riesco a scaricare la foto'); file = await r.blob(); }
+  const blob = await window.Viso.apri({ file, titolo: x.nome || nomeFamiglia(x), rettangolo: forma === 'rett', giaRitagliata: forma === 'ovale' && !!x[campo] && !s.fotoNuova });
+  if (!blob) return false;
+  toast('Salvataggio foto…');
+  const famId = tipo === 'f' ? x.id : x.famiglia_id, vecchia = x[campo];
+  const path = await caricaFoto(`${famId}/${x.id}-${campo === 'viso_path' ? 'viso-' : ''}${Date.now()}.jpg`, blob);
+  await q(sb.from(tipo === 'f' ? 'famiglie' : 'persone').update({ [campo]: path }).eq('id', x.id));
+  if (vecchia) await rimuoviFoto(vecchia);
+  x[campo] = path; await preparaUrl([path]);
+  if (S.me) await caricaFamiglia();
+  toast('Foto salvata'); aggiornaOmini(true);
+  return true;
 }
 async function aggiornaAvanzamento(ridisegna) {
   try { S.adm.avz = await q(sb.rpc('avanzamento')); } catch (e) { console.warn(e); }
@@ -1108,11 +1157,11 @@ function adminIscritti() {
     if (adulti < 2) avvisi.push(adulti === 0 ? 'nessun adulto' : 'manca il partner');
     m.filter(p => p.tipo === 'adulto' && !p.foto_path).forEach(p => avvisi.push('foto di ' + p.nome + ' mancante'));
     return `<div class="card"><div class="row"><div class="grow"><b>${esc(nomeFamiglia(f))}</b>${avvisi.length ? `<div class="tiny" style="color:var(--pink)">${avvisi.map(esc).join(' · ')}</div>` : ''}</div><button class="chip" data-a="adfamedit" data-v="${f.id}">Modifica</button></div>
-      ${m.map(p => `<div class="member">${avatar(p, 38)}<div class="grow"><b>${esc(p.nome)} ${esc(p.cognome || '')}</b><div class="tiny mute">${p.tipo === 'bimbo' ? `${p.eta} anni · ${esc(p.titolo_buffo)}` : (p.soprannome ? 'detto ' + esc(p.soprannome) : (p.user_id ? 'Adulto' : 'Adulto senza account'))}${p.is_admin ? ' · organizzatore' : ''}</div></div><button class="chip" data-a="adedit" data-v="${p.id}">Modifica</button></div>`).join('')}
+      ${m.map(p => `<div class="member">${avatar(p, 38)}<div class="grow"><b>${esc(p.nome)} ${esc(p.cognome || '')}</b><div class="tiny mute">${p.tipo === 'bimbo' ? `${p.eta} anni · ${esc(p.titolo_buffo)}` : (p.soprannome ? 'detto ' + esc(p.soprannome) + ' · ' : '') + (p.user_id ? '👤 ' + esc((A.utenti || {})[p.id] || 'account') : 'senza account')}${p.is_admin ? ' · organizzatore' : ''}</div></div><button class="chip" data-a="adedit" data-v="${p.id}">Modifica</button></div>`).join('')}
       <div class="row" style="margin-top:8px">${adulti < 2 ? `<button class="chip grow" data-a="adnew" data-v="${f.id}" data-t="adulto">+ Adulto</button>` : ''}<button class="chip grow" data-a="adnew" data-v="${f.id}" data-t="bimbo">+ Bimbo</button></div></div>`;
   }).join('')}
   <button class="btn ghost full" data-a="adnewfam">+ Nuova famiglia</button>
-  <p class="tiny mute">Gli adulti aggiunti da qui non hanno un account: possono essere votati ma non votano dall'app.</p>`;
+  <p class="tiny mute">Tocca Modifica su chiunque per cambiare dati, foto, nome utente e PIN, o per eliminarlo.</p>`;
 }
 function adminImpostazioni() {
   const A = S.adm, s = S.serata;
@@ -1135,21 +1184,35 @@ function adminImpostazioni() {
 function sheetAdmin(s) {
   if (s.tipo === 'adpersona') {
     const bimbo = s.ptipo === 'bimbo';
+    const p = s.id && personaDi(s.id), utente = s.id && (S.adm.utenti || {})[s.id];
     return `<h2>${s.id ? 'Modifica' : 'Nuovo'} ${bimbo ? 'bimbo' : 'adulto'}</h2>
+    ${sezioneFoto('p', p)}
     <div class="field"><label for="ap-nome">Nome</label><input id="ap-nome" type="text" data-k="nome" value="${esc(s.nome)}"></div>
     ${bimbo ? `<div class="field"><label for="ap-eta">Età</label><input id="ap-eta" type="number" inputmode="numeric" data-k="eta" value="${esc(s.eta)}"></div>
       <div class="field"><label for="ap-tit">Titolo buffo</label><input id="ap-tit" type="text" data-k="titolo" value="${esc(s.titolo)}"></div>`
     : `<div class="field"><label for="ap-cog">Cognome</label><input id="ap-cog" type="text" data-k="cognome" value="${esc(s.cognome)}"></div>
       <div class="field"><label for="ap-sop">Soprannome</label><input id="ap-sop" type="text" data-k="soprannome" value="${esc(s.soprannome)}"></div>
-      ${sceltaVoce(s.voce)}`}
+      ${sceltaVoce(s.voce).replace('Voce del tuo omino', 'Voce dell\'omino').replace('con la tua faccia', 'con la sua faccia').replace('urla con questa voce', 'urla con questa voce')}`}
     <div class="field"><label for="ap-aug">Messaggio di auguri</label><textarea id="ap-aug" data-k="auguri" maxlength="160" rows="2" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,246,229,.06);color:var(--ink);font:inherit;resize:none">${esc(s.auguri || '')}</textarea></div>
     <div class="field"><label for="ap-fam">Famiglia</label><select id="ap-fam" data-k="famiglia_id" style="padding:13px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);min-height:50px">${S.adm.famiglie.map(f => `<option value="${f.id}" ${f.id === s.famiglia_id ? 'selected' : ''}>${esc(nomeFamiglia(f))}</option>`).join('')}</select></div>
+    <label class="check ${s.presente ? 'on' : ''}"><input type="checkbox" data-a="adspunta" data-v="presente" ${s.presente ? 'checked' : ''}><span>Presente alla festa</span></label>
+    <label class="check ${s.senza_pigiama ? 'on' : ''}"><input type="checkbox" data-a="adspunta" data-v="senza_pigiama" ${s.senza_pigiama ? 'checked' : ''}><span>Senza pigiama</span></label>
+    ${!bimbo && !s.id ? `<div class="card col"><b>Account per entrare nell'app</b>
+      <div class="field"><label for="ap-ut">Nome utente</label><input id="ap-ut" type="text" data-k="utente" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(s.utente || '')}" placeholder="lascia vuoto: niente account"></div>
+      <div class="field"><label for="ap-pinn">PIN (6 cifre)</label><input id="ap-pinn" class="otp" type="text" inputmode="numeric" maxlength="6" data-k="pin" value="${esc(s.pin || '')}"></div>
+      <span class="tiny mute">Se lasci vuoto il nome utente, l'adulto può essere votato ma non entra nell'app.</span></div>` : ''}
     ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ''}
     <button class="btn full" data-a="adsalvapersona" ${s.busy ? 'disabled' : ''}>Salva</button>
-    ${s.haAccount ? `<div class="card col"><b>PIN dimenticato?</b><div class="row"><input id="ap-pin" class="otp" type="text" inputmode="numeric" maxlength="6" placeholder="nuovo PIN"><button class="btn" data-a="adpin">Reimposta</button></div><p class="tiny mute">Scrivi 6 cifre e comunicale alla persona: entrerà con quelle.</p></div>` : ''}
+    ${!bimbo && s.id ? `<div class="card col"><b>${utente ? 'Accesso all\'app' : 'Nessun account: crealo'}</b>
+      <div class="field"><label for="ap-ut">Nome utente</label><input id="ap-ut" type="text" data-k="utente" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(s.utente || '')}"></div>
+      <div class="field"><label for="ap-pinn">${utente ? 'Nuovo PIN (lascia vuoto per non cambiarlo)' : 'PIN (6 cifre)'}</label><input id="ap-pinn" class="otp" type="text" inputmode="numeric" maxlength="6" data-k="pin" value="${esc(s.pin || '')}"></div>
+      ${s.errAcc ? `<div class="err" role="alert">${esc(s.errAcc)}</div>` : ''}
+      <button class="btn ghost full" data-a="adaccesso" ${s.busy ? 'disabled' : ''}>${utente ? 'Salva nome utente e PIN' : 'Crea account'}</button>
+      <span class="tiny mute">${s.isMe ? 'È il tuo account: se cambi il nome utente, entrerai con quello.' : 'Comunica nome utente e PIN alla persona: entrerà con quelli.'}</span></div>` : ''}
     ${s.id && !s.isMe ? `<button class="btn danger full" data-a="adeliminapersona" ${s.busy ? 'disabled' : ''}>${s.conferma ? 'Tocca di nuovo per eliminare' : 'Elimina'}</button>` : ''}`;
   }
   if (s.tipo === 'adfam') return `<h2>${s.id ? 'Modifica famiglia' : 'Nuova famiglia'}</h2>
+    ${s.id ? sezioneFoto('f', famDi(s.id)) : ''}
     <div class="field"><label for="af-c">Cognome</label><input id="af-c" type="text" data-k="cognome" value="${esc(s.cognome)}"></div>
     <div class="field"><label for="af-n">Nickname</label><input id="af-n" type="text" data-k="nickname" value="${esc(s.nickname)}"></div>
     ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ''}
@@ -1438,13 +1501,49 @@ async function azioneAdmin(a, v, el) {
     }
     case 'adedit': {
       const p = personaDi(v);
-      S.sheet = { tipo: 'adpersona', id: p.id, ptipo: p.tipo, nome: p.nome, cognome: p.cognome || '', soprannome: p.soprannome || '', eta: p.eta == null ? '' : String(p.eta), titolo: p.titolo_buffo || '', famiglia_id: p.famiglia_id, isMe: p.id === S.me.id, haAccount: !!p.user_id, voce: p.voce || null, auguri: p.auguri || '', err: '' };
+      const ut = (S.adm.utenti || {})[p.id];
+      S.sheet = { tipo: 'adpersona', id: p.id, ptipo: p.tipo, nome: p.nome, cognome: p.cognome || '', soprannome: p.soprannome || '', eta: p.eta == null ? '' : String(p.eta), titolo: p.titolo_buffo || '', famiglia_id: p.famiglia_id, isMe: p.id === S.me.id, haAccount: !!p.user_id, voce: p.voce || null, auguri: p.auguri || '', presente: !!p.presente, senza_pigiama: !!p.senza_pigiama,
+        utente: ut || (p.tipo === 'adulto' && !p.user_id ? utenteSuggerito(p.nome, p.cognome) : ''), pin: ut ? '' : (p.tipo === 'adulto' ? pinCasuale() : ''), err: '' };
       return true;
     }
-    case 'adnew': S.sheet = { tipo: 'adpersona', id: null, ptipo: el.dataset.t, nome: '', cognome: famDi(v).cognome, soprannome: '', eta: '', titolo: '', famiglia_id: v, err: '' }; return true;
+    case 'adnew': S.sheet = { tipo: 'adpersona', id: null, ptipo: el.dataset.t, nome: '', cognome: famDi(v).cognome, soprannome: '', eta: '', titolo: '', famiglia_id: v, presente: false, senza_pigiama: false, utente: '', pin: el.dataset.t === 'adulto' ? pinCasuale() : '', err: '' }; return true;
+    case 'adspunta': s[v] = !s[v]; return true;
+    case 'adaccesso': {
+      const pin = (s.pin || '').replace(/\D/g, ''), ut = (s.utente || '').trim().toLowerCase();
+      s.errAcc = '';
+      if (!ut) { s.errAcc = 'Scrivi il nome utente.'; return true; }
+      if (pin && pin.length !== 6) { s.errAcc = 'Il PIN deve avere 6 cifre.'; return true; }
+      if (!s.haAccount && !pin) { s.errAcc = 'Per creare l\'account serve un PIN di 6 cifre.'; return true; }
+      s.busy = true; render();
+      try {
+        await q(sb.rpc('imposta_accesso', { p_persona: s.id, p_utente: ut, p_pin: pin || null }));
+        await caricaAdmin();
+        const p = personaDi(s.id); s.haAccount = !!(p && p.user_id); s.utente = S.adm.utenti[s.id] || ut; s.pin = '';
+        toast(pin ? `Accesso pronto: ${s.utente} · PIN ${pin}` : 'Nome utente aggiornato: ' + s.utente);
+      } catch (e) { s.errAcc = erroreLeggibile(e); }
+      s.busy = false; return true;
+    }
+    case 'adfotoritocca': {
+      try { await fotoAdmin(v); } catch (e) { toast(erroreLeggibile(e)); }
+      return true;
+    }
+    case 'adfotodel': {
+      if (s.confFoto !== v) { s.confFoto = v; return true; }
+      s.confFoto = null;
+      const [tipo, campo] = v.split(':'), x = tipo === 'f' ? famDi(s.id) : personaDi(s.id);
+      try {
+        await q(sb.from(tipo === 'f' ? 'famiglie' : 'persone').update({ [campo]: null }).eq('id', x.id));
+        await rimuoviFoto(x[campo]); x[campo] = null;
+        if (S.me) await caricaFamiglia();
+        toast('Foto eliminata'); aggiornaOmini(true);
+      } catch (e) { toast(erroreLeggibile(e)); }
+      return true;
+    }
     case 'adsalvapersona': {
       const bimbo = s.ptipo === 'bimbo';
-      const campi = { nome: s.nome.trim(), famiglia_id: s.famiglia_id, auguri: (s.auguri || '').trim().slice(0, 160) || null };
+      const campi = { nome: s.nome.trim(), famiglia_id: s.famiglia_id, auguri: (s.auguri || '').trim().slice(0, 160) || null, presente: !!s.presente, senza_pigiama: !!s.senza_pigiama };
+      const nuovoUt = !bimbo && !s.id ? (s.utente || '').trim().toLowerCase() : '', nuovoPin = (s.pin || '').replace(/\D/g, '');
+      if (nuovoUt && nuovoPin.length !== 6) { s.err = 'Il PIN dell\'account deve avere 6 cifre.'; return true; }
       if (!campi.nome) { s.err = 'Il nome è obbligatorio.'; return true; }
       if (bimbo) {
         campi.eta = parseInt(s.eta, 10); campi.titolo_buffo = s.titolo.trim();
@@ -1456,10 +1555,18 @@ async function azioneAdmin(a, v, el) {
       }
       s.busy = true; render();
       try {
+        let msg = 'Salvato';
         if (s.id) await q(sb.from('persone').update(campi).eq('id', s.id));
-        else await q(sb.from('persone').insert({ id: uuid(), tipo: s.ptipo, ...campi }));
+        else {
+          const nid = uuid();
+          await q(sb.from('persone').insert({ id: nid, tipo: s.ptipo, ...campi }));
+          if (nuovoUt) {
+            try { await q(sb.rpc('imposta_accesso', { p_persona: nid, p_utente: nuovoUt, p_pin: nuovoPin })); msg = `Salvato · entra con ${nuovoUt} e PIN ${nuovoPin}`; }
+            catch (e) { msg = 'Salvato, ma account non creato: ' + erroreLeggibile(e); }
+          }
+        }
         await caricaAdmin(); if (S.me) await caricaFamiglia();
-        S.sheet = null; toast('Salvato');
+        S.sheet = null; toast(msg);
       } catch (e) { s.err = erroreLeggibile(e); s.busy = false; }
       return true;
     }
@@ -1468,8 +1575,9 @@ async function azioneAdmin(a, v, el) {
       s.busy = true; render();
       try {
         const p = personaDi(s.id);
-        await q(sb.from('persone').delete().eq('id', s.id));
+        await q(sb.rpc('elimina_persona', { p_persona: s.id }));
         if (p && p.foto_path) await rimuoviFoto(p.foto_path);
+        if (p && p.viso_path) await rimuoviFoto(p.viso_path);
         await caricaAdmin(); S.sheet = null; toast('Eliminato');
       } catch (e) { s.err = erroreLeggibile(e); s.busy = false; }
       return true;
@@ -1499,7 +1607,12 @@ async function azioneAdmin(a, v, el) {
       if (s.id === S.me.famiglia_id) { s.err = 'Non puoi eliminare la tua famiglia.'; return true; }
       if (!s.conferma) { s.conferma = true; return true; }
       s.busy = true; render();
-      try { await q(sb.from('famiglie').delete().eq('id', s.id)); await caricaAdmin(); S.sheet = null; toast('Famiglia eliminata'); }
+      try {
+        const f = famDi(s.id), foto = [f && f.foto_path, ...membriDi(s.id).flatMap(p => [p.foto_path, p.viso_path])].filter(Boolean);
+        await q(sb.rpc('elimina_famiglia', { p_famiglia: s.id }));
+        for (const x of foto) await rimuoviFoto(x);
+        await caricaAdmin(); S.sheet = null; toast('Famiglia eliminata');
+      }
       catch (e) { s.err = erroreLeggibile(e); s.busy = false; }
       return true;
     }
@@ -1564,6 +1677,7 @@ document.addEventListener('change', async e => {
   if (!tipo || !t.files || !t.files[0]) return;
   const file = t.files[0];
   if (tipo === 'visogal') { t.value = ''; await prendiViso(t.dataset.dest, { file }); render(); return; }
+  if (tipo === 'adfoto') { t.value = ''; S.sheet.fotoNuova = true; try { await fotoAdmin(t.dataset.v, file); } catch (err) { toast(erroreLeggibile(err)); } S.sheet && (S.sheet.fotoNuova = false); render(); return; }
   if (tipo === 'selfie') { t.value = ''; toast('Invio del selfie…'); try { await inviaSelfie(file); toast('Il tuo selfie è sulla TV!'); } catch (err) { toast(erroreLeggibile(err)); } return; }
   try {
     if (tipo === 'wizfoto') {
