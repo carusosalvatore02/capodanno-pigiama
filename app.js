@@ -458,16 +458,16 @@ function luci() {
 function contoAllaRovescia() {
   const ms = new Date(C.DATA_FESTA || '2026-12-31T20:00:00+01:00') - new Date();
   if (ms <= 0) return null;
-  const g = Math.floor(ms / 864e5), o = Math.floor(ms % 864e5 / 36e5), m = Math.floor(ms % 36e5 / 6e4);
+  const g = Math.floor(ms / 864e5), o = Math.floor(ms % 864e5 / 36e5), m = Math.floor(ms % 36e5 / 6e4), s = Math.floor(ms % 6e4 / 1e3);
   const due = v => String(v).padStart(2, '0');
-  return [[g, g === 1 ? 'giorno' : 'giorni'], [due(o), o === 1 ? 'ora' : 'ore'], [due(m), 'minuti']];
+  return [[g, g === 1 ? 'giorno' : 'giorni'], [due(o), o === 1 ? 'ora' : 'ore'], [due(m), 'minuti'], [due(s), 'secondi']];
 }
 // aggiorna i numeri del conto alla rovescia senza ridisegnare la pagina
 setInterval(() => {
   const el = document.querySelector('.conta'); if (!el) return;
   const v = contoAllaRovescia(); if (!v) return;
-  el.querySelectorAll('b').forEach((b, i) => { if (b.textContent !== String(v[i][0])) b.textContent = v[i][0]; });
-}, 15000);
+  el.querySelectorAll('b').forEach((b, i) => { if (v[i] && b.textContent !== String(v[i][0])) b.textContent = v[i][0]; });
+}, 1000);
 function testata(dx) {
   return `<div class="head"><div class="logo">${ICONE.luna.replace('class="moon"', '')}<div>Capodanno <span>in Pigiama</span></div></div>${dx || ''}</div>`;
 }
@@ -649,7 +649,12 @@ function cardAuguri() {
     ${apri ? `<textarea id="mio-auguri" maxlength="160" rows="3" placeholder="es. Che il 2027 vi porti pigiami comodi e tante risate!" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,246,229,.06);color:var(--ink);font:inherit;resize:none">${esc(mio)}</textarea>
       <span class="tiny mute">Al massimo 160 caratteri.</span>
       <button class="btn full" data-a="salvaauguri">Salva il messaggio</button>`
-    : `<div class="card" style="font-style:italic">“${esc(mio)}”</div><button class="btn ghost full" data-a="modauguri">Modifica il messaggio</button>`}</div>`;
+    : `<div class="card" style="font-style:italic">“${esc(mio)}”</div><button class="btn ghost full" data-a="modauguri">Modifica il messaggio</button>`}
+    ${(S.members || []).filter(m => m.tipo === 'bimbo').length ? `<h3 style="margin-top:8px">Gli auguri dei bimbi</h3>
+      <p class="tiny mute">Scrivili tu per loro, oppure fatteli dettare: compaiono sulla TV con la loro foto.</p>
+      ${S.members.filter(m => m.tipo === 'bimbo').map(k => `<div class="member" style="align-items:flex-start">${avatar(k, 38)}<div class="grow"><b>${esc(k.nome)}</b>
+        <div class="tiny ${k.auguri ? '' : 'mute'}" style="${k.auguri ? 'font-style:italic' : ''}">${k.auguri ? '“' + esc(k.auguri) + '”' : 'Nessun messaggio'}</div></div>
+        <button class="chip" data-a="augkid" data-v="${k.id}">${k.auguri ? 'Modifica' : 'Scrivi'}</button></div>`).join('')}` : ''}</div>`;
 }
 function promemoria() {
   const r = [];
@@ -716,6 +721,11 @@ function vistaGalleria(s) {
 }
 function vistaSheet() {
   const s = S.sheet;
+  if (s.tipo === 'augkid') return `<div class="overlay" data-a="chiudisheet"><div class="sheet" role="dialog" aria-modal="true"><h2>Auguri di ${esc(s.nome)}</h2>
+    <p class="small mute">Compariranno sulla TV dopo la mezzanotte, con la foto di ${esc(s.nome)}.</p>
+    <textarea id="aug-kid" data-k="auguri" maxlength="160" rows="3" placeholder="es. Buon anno a tutti! Più giochi e meno compiti!" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,246,229,.06);color:var(--ink);font:inherit;resize:none">${esc(s.auguri || '')}</textarea>
+    <span class="tiny mute">Al massimo 160 caratteri.</span>
+    <button class="btn full" data-a="salvaaugkid" ${s.busy ? 'disabled' : ''}>Salva</button><button class="btn ghost full" data-a="chiudisheet">Annulla</button></div></div>`;
   if (s.tipo === 'galleria') return `<div class="overlay" data-a="chiudisheet"><div class="sheet" role="dialog" aria-modal="true">${vistaGalleria(s)}<button class="btn ghost full" data-a="chiudisheet">Chiudi</button></div></div>`;
   let b = '';
   if (s.tipo === 'figlio') b = `<h2>${s.id ? 'Modifica bimbo' : 'Nuovo bimbo'}</h2>${formFiglio('s', s.nome, s.eta, s.titolo, s.visoPrev, s.visoUrl, s.auguri)}
@@ -1623,6 +1633,14 @@ document.addEventListener('click', async e => {
       case 'knew': S.sheet = { tipo: 'figlio', id: null, nome: '', eta: '', titolo: '', err: '' }; break;
       case 'voce': (S.sheet || S.wiz).voce = v; break;
       case 'modauguri': S.augModifica = true; break;
+      case 'augkid': { const k = S.members.find(m => m.id === v); if (k) S.sheet = { tipo: 'augkid', id: k.id, nome: k.nome, auguri: k.auguri || '' }; break; }
+      case 'salvaaugkid': {
+        const s = S.sheet, testo = (s.auguri || '').trim().slice(0, 160) || null;
+        s.busy = true; render();
+        try { await q(sb.from('persone').update({ auguri: testo }).eq('id', s.id)); const k = S.members.find(m => m.id === s.id); if (k) k.auguri = testo; S.sheet = null; toast('Auguri salvati'); }
+        catch (err) { toast(erroreLeggibile(err)); s.busy = false; }
+        break;
+      }
       case 'salvaauguri': {
         const testo = ((document.getElementById('mio-auguri') || {}).value || '').trim().slice(0, 160);
         try { await q(sb.from('persone').update({ auguri: testo || null }).eq('id', S.me.id)); S.me.auguri = testo || null; S.augModifica = false; toast(testo ? 'Messaggio salvato: sorpresa a mezzanotte!' : 'Messaggio tolto'); }
