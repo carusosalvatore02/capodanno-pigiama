@@ -1123,11 +1123,15 @@ function costruisciPassi() {
   st.push({ k: 'famTitle' }, { k: 'famFinal' }, { k: 'famWin' }, { k: 'clAd' }, { k: 'fine' });
   return st;
 }
+function candidatiNomi(tv) {
+  const via = new Set(tv.estratti || []);
+  return S.adm.persone.filter(p => p.tipo === 'adulto' && p.presente && !via.has(p.id));
+}
 function etichettaPasso(s) {
   const c = s.c ? (S.adm.cat.find(x => x.id === s.c) || {}).nome : '';
   const n = s.pid ? nomeVisto(personaDi(s.pid) || { nome: '?' }) : '';
   return {
-    intro: 'Apertura della premiazione', pegniIntro: 'I pegni', nopegni: 'Nessun pegno', pegno: `Pegno ${s.g} di 2 · ${n}`,
+    intro: 'Apertura della premiazione', pegniIntro: 'I pegni', nopegni: s.altro ? 'Ruota dei nomi · un altro giro?' : 'Tutti in pigiama · ruota dei nomi', pegno: s.extra ? `Pegno estratto · ${n}` : `Pegno ${s.g} di 2 · ${n}`,
     bimbiIntro: 'Chiamata dei bimbi', bimbo: `Bimbo sul palco · ${n}`, bimbiFine: 'Tutti i bimbi insieme',
     catTitle: c, catFinal: `${c} · finalisti`, catWin: `${c} · vincitore`, famTitle: PREMIO_FAM, famFinal: PREMIO_FAM + ' · finaliste',
     famWin: PREMIO_FAM + ' · vincitrice', clAd: 'Classifica adulti', clFam: 'Classifica famiglie', fine: 'Buon anno!'
@@ -1164,6 +1168,16 @@ function vistaShow() {
   }
   const s = tv.steps[tv.i], tot = tv.steps.length;
   let extra = '';
+  if (s.k === 'nopegni') {
+    const cand = candidatiNomi(tv), nm = tv.nomi, uscito = nm && personaDi(nm.pid);
+    extra = `<div class="col" style="margin-top:12px">
+      ${uscito ? `<div class="card" style="border-color:var(--acc)"><div class="tiny mute">La ruota ha scelto</div><b>${esc(nomeVisto(uscito))}</b></div>
+        <button class="btn full" data-a="adnomivai" data-v="${uscito.id}">Vai alla ruota dei pegni per ${esc(nomeVisto(uscito))}</button>` : ''}
+      <button class="btn ${uscito ? 'ghost ' : ''}full" data-a="adnomi" ${cand.length ? '' : 'disabled'}>${uscito ? 'Rigira la ruota dei nomi' : 'Gira la ruota dei nomi'}</button>
+      ${cand.length ? `<div class="tiny mute">Oppure scegli tu chi paga:</div><div class="pchips">${cand.map(p => `<button class="pchip" data-a="adnomivai" data-v="${p.id}">${avatar(p, 30)}<span>${esc(nomeVisto(p))}</span></button>`).join('')}</div>` : '<p class="tiny mute">Sono già stati estratti tutti gli adulti presenti.</p>'}
+      <p class="tiny mute">Dopo ogni pegno torni qui per un altro giro. Quando basta, premi Avanti.</p>
+    </div>`;
+  }
   if (s.k === 'pegno') {
     const chiave = s.pid + '-' + s.g, uscito = (tv.draws || {})[chiave], pg = uscito && A.pegni.find(x => x.id === uscito);
     extra = `<div class="col" style="margin-top:12px">
@@ -1225,8 +1239,22 @@ async function azioneShow(a, v, el) {
       const altri = {};
       if (tv.steps[i].k === 'fine') altri.fase = 'fine';
       else if (S.serata.fase === 'fine') altri.fase = 'premiazione';
-      await aggiornaTv({ i, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null }, altri);
+      await aggiornaTv({ i, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null, nomi: null }, altri);
       await controllaPareggio();
+      return true;
+    }
+    case 'adnomi': {      // ruota dei nomi: estrae a caso tra gli adulti presenti non ancora estratti
+      const cand = candidatiNomi(tv);
+      if (!cand.length) { toast('Sono già stati estratti tutti'); return true; }
+      const p = cand[Math.floor(Math.random() * cand.length)];
+      await aggiornaTv({ nomi: { pid: p.id, at: Date.now(), lista: cand.map(x => x.id) } });
+      toast('La ruota dei nomi gira sulla TV…'); return true;
+    }
+    case 'adnomivai': {   // aggiunge il pegno della persona estratta (e un altro giro di ruota dopo)
+      const i = tv.i, steps = [...tv.steps];
+      steps.splice(i + 1, 0, { k: 'pegno', pid: v, g: 1, extra: true }, { k: 'nopegni', altro: true });
+      A.carta = null;
+      await aggiornaTv({ steps, i: i + 1, estratti: [...(tv.estratti || []), v], nomi: null, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null });
       return true;
     }
     case 'adgira': {
@@ -1305,7 +1333,7 @@ async function azioneAdmin(a, v, el) {
         if (s.fase === 'premiazione') {
           await caricaAdmin();
           const vecchio = S.serata.tv || {};
-          campi.tv = { musica: vecchio.musica, countdown: vecchio.countdown, steps: costruisciPassi(), i: 0, draws: {}, spin: null, timer: null, card: null, karaoke: null };
+          campi.tv = { musica: vecchio.musica, countdown: vecchio.countdown, steps: costruisciPassi(), i: 0, draws: {}, spin: null, timer: null, card: null, karaoke: null, estratti: [], nomi: null };
         }
         if (s.fase === 'attesa' && S.serata.iscrizioni_aperte && s.chiudi) campi.iscrizioni_aperte = false;
         await q(sb.from('serata').update(campi).eq('id', 1));

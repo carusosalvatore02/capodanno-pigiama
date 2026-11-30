@@ -376,7 +376,7 @@ function vistaPremiazione() {
   switch (s.k) {
     case 'intro': return `<div class="c"><div class="s in">E ora…</div><div class="t in2 acc" style="font-size:124px">La premiazione!</div></div>${luci()}`;
     case 'pegniIntro': return `<div class="c"><div class="t in">I pegni</div><div class="s in2" style="margin-top:20px">Chi è arrivato senza pigiama… paga!</div></div>`;
-    case 'nopegni': return `<div class="c"><div class="t pop acc">Tutti in pigiama!</div><div class="s in2" style="margin-top:20px">Nessun pegno da pagare. Bravi!</div></div>`;
+    case 'nopegni': return vistaNomi(s, tv);
     case 'pegno': return vistaPegno(s, tv);
     case 'bimbiIntro': return `<div class="c"><div class="s in">E ora chiamiamo sul palco…</div><div class="t in2 acc">i nostri bimbi!</div></div>${luci()}`;
     case 'bimbo': { const p = pers(s.pid); return `<div class="c"><div class="pop">${av(p, 250)}</div><div class="t in2" style="font-size:104px;margin-top:22px">${esc(p.nome.toUpperCase())}</div><div class="f in3 acc" style="font-size:46px;margin-top:6px">${esc(p.titolo_buffo || '')}</div><div class="s in3" style="margin-top:8px">${esc(nomeFam(famDi(p.famiglia_id)))}</div></div>`; }
@@ -536,7 +536,7 @@ function vistaPegno(s, tv) {
   return `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:space-around;padding:40px">
     <div style="display:flex;flex-direction:column;align-items:center;gap:16px;width:560px;text-align:center">
       ${av(p, 170)}<div class="f" style="font-size:50px">${esc(nomeCompleto(p))}</div>
-      <div class="s">Senza pigiama… paga pegno!</div><div class="card" style="font-size:22px;padding:8px 18px">Pegno ${s.g} di 2</div>
+      ${s.extra ? `<div class="s">La ruota ha scelto te… paga pegno!</div>` : `<div class="s">Senza pigiama… paga pegno!</div><div class="card" style="font-size:22px;padding:8px 18px">Pegno ${s.g} di 2</div>`}
       ${pg ? `<div class="card pop" style="font-size:32px;font-weight:800;border-color:var(--acc)">${esc(pg.testo)}</div>` : ''}
       <div id="timerbox"></div>
       ${carte && tv.card && !indovinato ? `<div class="card" style="font-size:24px">Carta pescata: la vede solo l'organizzatore</div>` : ''}
@@ -710,17 +710,45 @@ function chiudiVideo(finito) {
   aggiornaMusica();                                   // riprende la musica di prima
   disegna();
 }
-function ruotaSVG() {
-  const lista = T.pegni.filter(p => p.attivo); const n = lista.length || 1, seg = 360 / n, R = 250;
+function ruotaGenerica(testi, idg, rot, grande) {
+  const n = testi.length || 1, seg = 360 / n, R = 250;
   const col = ['#FFC857', '#FF9EB1', '#8FD3FF', '#A8E6A1', '#FFF6E5'];
   const corto = t => t.length > 22 ? t.slice(0, 21) + '…' : t;
-  const fette = lista.map((p, i) => {
+  const fette = testi.map((x, i) => {
     const a0 = (i * seg - 90) * Math.PI / 180, a1 = ((i + 1) * seg - 90) * Math.PI / 180, mid = i * seg + seg / 2;
-    return `<path d="M0 0L${R * Math.cos(a0)} ${R * Math.sin(a0)}A${R} ${R} 0 0 1 ${R * Math.cos(a1)} ${R * Math.sin(a1)}Z" fill="${col[i % 5]}" stroke="#1B2346" stroke-width="3"/>
-      <text transform="rotate(${mid}) translate(0 -${R * .55}) rotate(90)" text-anchor="middle" dominant-baseline="middle" font-family="Fredoka" font-weight="700" font-size="${n > 12 ? 13 : 16}" fill="#1B2346">${esc(corto(p.testo))}</text>`;
+    const fill = n % 5 === 1 && i === n - 1 ? col[2] : col[i % 5];
+    return `<path d="M0 0L${R * Math.cos(a0)} ${R * Math.sin(a0)}A${R} ${R} 0 0 1 ${R * Math.cos(a1)} ${R * Math.sin(a1)}Z" fill="${fill}" stroke="#1B2346" stroke-width="3"/>
+      <text transform="rotate(${mid}) translate(0 -${R * .55}) rotate(90)" text-anchor="middle" dominant-baseline="middle" font-family="Fredoka" font-weight="700" font-size="${grande ? (n > 16 ? 16 : n > 10 ? 20 : 26) : (n > 16 ? 12 : n > 12 ? 14 : 17)}" fill="#1B2346">${esc(corto(x))}</text>`;
   }).join('');
-  return `<div style="position:relative;width:540px;height:540px;flex:none"><svg viewBox="-270 -270 540 540" width="540" height="540"><g id="ruota" style="transform:rotate(${T.ruota}deg)">${fette}</g><circle r="34" fill="#1B2346" stroke="#FFC857" stroke-width="6"/></svg>
+  return `<div style="position:relative;width:540px;height:540px;flex:none"><svg viewBox="-270 -270 540 540" width="540" height="540"><g id="${idg}" style="transform:rotate(${rot}deg)">${fette}</g><circle r="34" fill="#1B2346" stroke="#FFC857" stroke-width="6"/></svg>
     <div style="position:absolute;left:50%;top:-14px;transform:translateX(-50%);width:0;height:0;border-left:22px solid transparent;border-right:22px solid transparent;border-top:44px solid #FFF6E5"></div></div>`;
+}
+function ruotaSVG() { return ruotaGenerica(T.pegni.filter(p => p.attivo).map(p => p.testo), 'ruota', T.ruota); }
+// ruota dei nomi: quando sono arrivati tutti in pigiama, la sorte sceglie chi paga pegno
+T.ruotaNomi = 0;
+function candidatiTv(tv) { const via = new Set(tv.estratti || []); return T.persone.filter(p => p.tipo === 'adulto' && p.presente && !via.has(p.id)); }
+function vistaNomi(s, tv) {
+  const nm = tv.nomi, lista = nm ? nm.lista.map(pers) : candidatiTv(tv);
+  const uscito = nm && !T.girandoNomi && T.nomiFinito === nm.at ? pers(nm.pid) : null;
+  return `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:space-around;padding:40px">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:14px;width:560px;text-align:center">
+      ${uscito ? `<div class="pop">${av(uscito, 200)}</div><div class="t pop acc" style="font-size:76px">Tocca a ${esc(nome(uscito))}!</div><div class="s">La ruota dei pegni ti aspetta…</div>`
+        : `<div class="t in acc" style="font-size:${s.altro ? 72 : 80}px">${s.altro ? 'Un altro giro?' : 'Tutti in pigiama!'}</div>
+           <div class="s in2" style="font-size:30px">${s.altro ? 'La ruota dei nomi è pronta…' : 'Bravi… ma i pegni non si saltano: la sorte sceglie chi paga!'}</div>`}
+    </div>${lista.length ? ruotaGenerica(lista.map(p => nome(p)), 'ruotanomi', T.ruotaNomi, true) : ''}</div>`;
+}
+function giraNomi(nm) {
+  const idx = nm.lista.indexOf(nm.pid); if (idx < 0) return;
+  const seg = 360 / nm.lista.length, target = 360 - (idx * seg + seg / 2), cur = ((T.ruotaNomi % 360) + 360) % 360;
+  let delta = target - cur; if (delta < 0) delta += 360;
+  T.girandoNomi = false; disegna();
+  T.ruotaNomi += 360 * 5 + delta; T.girandoNomi = true;
+  requestAnimationFrame(() => {
+    const g = $('ruotanomi'); if (!g) { T.girandoNomi = false; return; }
+    g.style.transition = 'transform 4.2s cubic-bezier(.12,.6,.1,1)'; g.style.transform = `rotate(${T.ruotaNomi}deg)`;
+  });
+  let k = 0; const iv = setInterval(() => { suoni.tic(); if (++k > 30) clearInterval(iv); }, 140);
+  setTimeout(() => { T.girandoNomi = false; T.nomiFinito = nm.at; suoni.applausi(); coriandoli(120); disegna(); }, 4300);
 }
 function scena() {
   const f = T.serata.fase, z = T.avz || {};
@@ -730,9 +758,9 @@ function scena() {
   if (f === 'votazioni_chiuse') return `<div class="c"><div class="t in">Votazioni <span class="acc">chiuse</span></div><div class="s in2" style="margin-top:24px">Tra poco la premiazione…</div></div>${luci()}`;
   return vistaPremiazione();
 }
-function chiaveScena() { const tv = T.serata.tv || {}; return T.serata.fase + '|' + (tv.i == null ? '' : tv.i) + '|' + (T.rivelato ? 1 : 0) + '|' + (T.sp ? T.sp.id : '') + '|' + (T.girando ? 'g' : '') + (T.spinFinito || '') + '|' + ((tv.indovinato || {}).at || '') + '|' + (tv.cheAmore || '') + '|' + ((tv.amore || 0) >= 10 ? 'pieno' : ''); }
+function chiaveScena() { const tv = T.serata.tv || {}; return T.serata.fase + '|' + (tv.i == null ? '' : tv.i) + '|' + (T.rivelato ? 1 : 0) + '|' + (T.sp ? T.sp.id : '') + '|' + (T.girando ? 'g' : '') + (T.spinFinito || '') + '|' + ((tv.indovinato || {}).at || '') + '|' + (T.nomiFinito || '') + '|' + (tv.cheAmore || '') + '|' + ((tv.amore || 0) >= 10 ? 'pieno' : ''); }
 function disegna() {
-  if (T.girando) return;
+  if (T.girando || T.girandoNomi) return;
   // ridisegna solo se qualcosa è cambiato: altrimenti le animazioni d'ingresso ripartono di continuo
   const html = scena();
   if (html !== disegna.ultimo) {
@@ -865,6 +893,7 @@ async function suCambioSerata(nuova) {
     entraPasso(); aggiornaMusica();
   }
   if (tvN.spin && (!tvP.spin || tvN.spin.at !== tvP.spin.at) && !cambioPasso) { aggiornaElenchi(); disegna(); giraRuota(tvN.spin); }
+  else if (tvN.nomi && (!tvP.nomi || tvN.nomi.at !== tvP.nomi.at) && !cambioPasso) { giraNomi(tvN.nomi); }
   else if (!T.girando) disegna();
   if (tvN.timer && (!tvP.timer || tvN.timer.id !== tvP.timer.id)) avviaTimer(tvN.timer);
   else if (tvN.timer && T.timer && tvN.timer.count !== T.timer.count) {
