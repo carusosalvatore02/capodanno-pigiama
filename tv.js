@@ -526,6 +526,44 @@ function cuoriGiro() {
 function cuoriAvvia(on) { cuoriPrepara(); CU.attivo = on; if (on && !CU.raf && !matchMedia('(prefers-reduced-motion: reduce)').matches) CU.raf = requestAnimationFrame(cuoriGiro); }
 function cuoriEsplosione(n, x, y) { cuoriPrepara(); for (let i = 0; i < n; i++) CU.p.push(cuoreNuovo(true, x == null ? 640 : x, y == null ? 330 : y)); if (!CU.raf) CU.raf = requestAnimationFrame(cuoriGiro); }
 
+// ---------------------------------------------------------------- Faccia da selfie: foto in diretta
+T.selfie = []; T.selfieUrl = {};
+async function caricaSelfie() {
+  try {
+    const righe = await q(sb.from('selfie').select('*').order('creata_il'));
+    const manca = righe.map(r => r.path).filter(p => !T.selfieUrl[p]);
+    if (manca.length) { const d = await q(sb.storage.from('selfie').createSignedUrls(manca, 60 * 60 * 6)); (d || []).forEach(x => { if (x.signedUrl) T.selfieUrl[x.path] = x.signedUrl; }); }
+    T.selfie = righe;
+  } catch (e) { console.warn('selfie', e); }
+}
+async function nuovoSelfie(r) {
+  try { const d = await q(sb.storage.from('selfie').createSignedUrls([r.path], 60 * 60 * 6)); if (d && d[0] && d[0].signedUrl) T.selfieUrl[r.path] = d[0].signedUrl; } catch (e) { /* niente */ }
+  if (!T.selfie.some(x => x.id === r.id)) T.selfie.push(r);
+  // in scena: scatto, flash e la foto entra nel muro
+  if ($('selfiescena')) { rumore(0, .08, .35, 2500); tono(1800, .02, .05, 'square', .06); const f = $('flash'); if (f) { f.classList.remove('vai'); void f.offsetWidth; f.classList.add('vai'); } T.selfieNuovo = r.id; disegnaSelfie(); }
+}
+function polaroid(r, w, rot, nuovo) {
+  const url = T.selfieUrl[r.path], a = r.autore_id && pers(r.autore_id);
+  return `<div class="polaroid${nuovo ? ' pop' : ''}" style="width:${w}px;transform:rotate(${rot}deg)"><div style="aspect-ratio:3/4;background:#ddd">${url ? `<img src="${esc(url)}" alt="">` : ''}</div><div class="pdid">${a ? esc(nome(a)) : ''}</div></div>`;
+}
+function disegnaSelfie() {
+  const box = $('selfiemuro'); if (!box) return;
+  const s = passoCorrente(), lista = T.selfie.filter(r => !s || r.soggetto_id === s.pid || !r.soggetto_id).slice().reverse();
+  const n = $('selfienum'); if (n) n.textContent = lista.length ? `${lista.length} selfie` : '';
+  if (!lista.length) { box.innerHTML = `<div class="s" style="font-size:30px;align-self:center;margin:auto">Aspettiamo il primo selfie…<br><span style="font-size:22px;opacity:.8">sui telefoni c'è il pulsante "Scatta il selfie"</span></div>`; return; }
+  const [primo, ...altri] = lista, rot = i => [-4, 3, -2, 5, -5, 2, -3, 4][i % 8];
+  box.innerHTML = `<div class="sgrande">${polaroid(primo, 330, -3, primo.id === T.selfieNuovo)}</div>
+    <div class="spiccole">${altri.slice(0, 8).map((r, i) => polaroid(r, 150, rot(i), false)).join('')}</div>`;
+  T.selfieNuovo = null;
+}
+function vistaSelfie(p, s, tv) {
+  return `<div id="selfiescena" class="selfie-scena">
+    <div class="row in" style="gap:18px;justify-content:center">${av(p, 76)}<div style="text-align:left"><div class="f" style="font-size:48px;color:var(--acc)">Faccia da selfie!</div>
+      <div class="s" style="font-size:22px">${esc(nome(p))}: un selfie con ogni ospite, smorfia scelta dai bimbi · <span id="selfienum"></span></div></div></div>
+    <div id="selfiemuro" class="selfie-muro"></div><div id="flash"></div>
+  </div>${luci()}`;
+}
+
 // ---------------------------------------------------------------- 10 pregi in 30 secondi
 function vistaPregi(p, s, tv) {
   const q = partnerDi(p);
@@ -576,6 +614,7 @@ function vistaPegno(s, tv) {
   const p = pers(s.pid), pg = pegnoCorrente(s, tv);
   if (eAmore(pg)) return vistaAmore(p, s, tv);
   if (pg && pg.supporto === 'pregi') return vistaPregi(p, s, tv);
+  if (pg && (pg.supporto === 'selfie' || (!pg.supporto && /selfie/i.test(pg.testo || '')))) return vistaSelfie(p, s, tv);
   const carte = pg && ['mimo', 'canzone'].includes(pg.supporto);
   const indovinato = carte && tv.indovinato && tv.indovinato.testo;
   // karaoke: i titoli occupano tutto lo schermo, così scelgono tutti
@@ -819,6 +858,7 @@ function disegna() {
   disegnaTimer();
   scenaOmini();
   if ($('pregiscena')) disegnaPregi();
+  if ($('selfiescena')) disegnaSelfie();
   // dichiarazione d'amore: sfondo romantico e cuori che salgono
   const romantico = !!$('scena').querySelector('.amore-scena');
   $('stage').classList.toggle('romantico', romantico); cuoriAvvia(romantico);
@@ -938,7 +978,7 @@ async function suCambioSerata(nuova) {
   const cambioPasso = passoP !== passoN || JSON.stringify(tvP.steps) !== JSON.stringify(tvN.steps);
   if (cambioPasso) {
     if (!T.ris && ['premiazione', 'fine'].includes(nuova.fase)) await caricaRisultati();
-    const sp = passoCorrente(); if (sp && sp.k === 'pegno') await aggiornaElenchi();
+    const sp = passoCorrente(); if (sp && sp.k === 'pegno') { await aggiornaElenchi(); await caricaSelfie(); }
     entraPasso(); aggiornaMusica();
   }
   if (tvN.spin && (!tvP.spin || tvN.spin.at !== tvP.spin.at) && !cambioPasso) { aggiornaElenchi(); disegna(); giraRuota(tvN.spin); }
@@ -1107,6 +1147,7 @@ async function avvia() {
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'serata' }, p => { suCambioSerata(p.new).catch(e => console.warn(e)); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'spareggi' }, () => { suCambioSpareggio().catch(e => console.warn(e)); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'estrazioni_pegni' }, () => {})
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'selfie' }, p => { nuovoSelfie(p.new); })
     .subscribe();
   setInterval(async () => {
     const f = T.serata.fase;

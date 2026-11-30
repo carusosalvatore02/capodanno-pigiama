@@ -112,6 +112,45 @@ async function rimuoviFoto(path) {
   if (!path) return;
   try { await sb.storage.from('foto').remove([path]); } catch (e) { /* non bloccante */ }
 }
+// ---------------------------------------------------------------- selfie della serata (pegno "Faccia da selfie")
+S.selfieUrl = {};
+async function inviaSelfie(file) {
+  const blob = await riduci(file, 1400);
+  const tv = (S.serata && S.serata.tv) || {}, sog = tv.selfie && tv.selfie.pid;
+  const path = `${Date.now()}-${uuid().slice(0, 8)}.jpg`;
+  await q(sb.storage.from('selfie').upload(path, blob, { contentType: 'image/jpeg' }));
+  await q(sb.from('selfie').insert({ autore_id: S.me.id, soggetto_id: sog || null, path }));
+}
+async function caricaGalleria() {
+  const righe = await q(sb.from('selfie').select('*').order('creata_il', { ascending: false }));
+  const mancano = righe.map(r => r.path).filter(p => !S.selfieUrl[p]);
+  if (mancano.length) {
+    const d = await q(sb.storage.from('selfie').createSignedUrls(mancano, 60 * 60 * 6));
+    (d || []).forEach(x => { if (x.signedUrl) S.selfieUrl[x.path] = x.signedUrl; });
+  }
+  return righe;
+}
+S.selfieBlob = {};
+async function preparaSelfie(path) { const url = S.selfieUrl[path]; if (url && !S.selfieBlob[path]) S.selfieBlob[path] = await (await fetch(url)).blob(); }
+async function scaricaSelfie(path) {
+  // la foto è già pronta in memoria: così il telefono apre subito "Salva immagine" al tocco
+  if (!S.selfieBlob[path]) await preparaSelfie(path);
+  const blob = S.selfieBlob[path]; if (!blob) return;
+  const file = new File([blob], 'capodanno-in-pigiama-' + path, { type: 'image/jpeg' });
+  // sul telefono si apre "Salva immagine"; sul computer parte il download
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'Capodanno in Pigiama' }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const u = URL.createObjectURL(blob), l = document.createElement('a'); l.href = u; l.download = file.name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+}
+function cardSelfie() {
+  const tv = (S.serata && S.serata.tv) || {};
+  if (!tv.selfie || !S.me || !S.me.presente) return '';
+  return `<div class="card col" style="text-align:center;border-color:var(--acc)"><div class="f" style="font-size:28px;color:var(--acc)">Faccia da selfie!</div>
+    <p class="small">Fatti un selfie con <b>${esc(tv.selfie.nome || '')}</b>, con la smorfia scelta dai bimbi: la foto va subito sulla TV.</p>
+    <label class="btn full filebtn">Scatta il selfie<input type="file" accept="image/*" capture="user" data-file="selfie"></label>
+    <label class="btn ghost full filebtn">Scegli dalla galleria<input type="file" accept="image/*" data-file="selfie"></label></div>`;
+}
+function bottoneGalleria() { return `<button class="btn ghost full" data-a="galleria">Foto della serata</button>`; }
+
 async function preparaUrl(paths) {
   const mancanti = [...new Set(paths.filter(p => p && !S.urls[p]))];
   if (!mancanti.length) return;
@@ -655,8 +694,16 @@ function vistaRegole() {
 }
 
 // ---- finestre
+function vistaGalleria(s) {
+  if (!s.righe) return `<h2>Foto della serata</h2><div class="center" style="padding:30px"><div class="spinner"></div></div>`;
+  if (s.apri) return `<h2>Foto della serata</h2><img src="${esc(S.selfieUrl[s.apri] || '')}" alt="" style="width:100%;border-radius:16px">
+    <button class="btn full" data-a="galscarica" data-v="${esc(s.apri)}">Scarica la foto</button><button class="btn ghost full" data-a="galindietro">Tutte le foto</button>`;
+  return `<h2>Foto della serata</h2><p class="small mute">${s.righe.length ? `${s.righe.length} foto. Tocca una foto per aprirla e scaricarla.` : 'Ancora nessuna foto.'}</p>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${s.righe.map(r => `<button data-a="galapri" data-v="${esc(r.path)}" style="padding:0;border:0;background:var(--bg2);border-radius:10px;overflow:hidden;aspect-ratio:3/4"><img src="${esc(S.selfieUrl[r.path] || '')}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block"></button>`).join('')}</div>`;
+}
 function vistaSheet() {
   const s = S.sheet;
+  if (s.tipo === 'galleria') return `<div class="overlay" data-a="chiudisheet"><div class="sheet" role="dialog" aria-modal="true">${vistaGalleria(s)}<button class="btn ghost full" data-a="chiudisheet">Chiudi</button></div></div>`;
   let b = '';
   if (s.tipo === 'figlio') b = `<h2>${s.id ? 'Modifica bimbo' : 'Nuovo bimbo'}</h2>${formFiglio('s', s.nome, s.eta, s.titolo, s.visoPrev, s.visoUrl)}
     ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ''}
@@ -828,8 +875,8 @@ function vistaSerata() {
   if (f === 'pronostici') return vistaPronostici();
   if (f === 'votazioni') return vistaVotazioni();
   if (f === 'votazioni_chiuse') return `<div class="card" style="text-align:center;padding:30px"><div class="f" style="font-size:26px">Votazioni chiuse</div><p class="mute">I risultati sono segreti fino alla premiazione.</p></div>`;
-  if (f === 'premiazione') return `<div class="card" style="text-align:center;padding:44px 18px">${ICONE.luna}<div class="f" style="font-size:36px;color:var(--acc)">Occhi sulla TV!</div><p class="mute">La premiazione è iniziata.</p>${luci()}</div>`;
-  if (f === 'fine') return vistaFine();
+  if (f === 'premiazione') return `${cardSelfie()}<div class="card" style="text-align:center;padding:44px 18px">${ICONE.luna}<div class="f" style="font-size:36px;color:var(--acc)">Occhi sulla TV!</div><p class="mute">La premiazione è iniziata.</p>${luci()}</div>${bottoneGalleria()}`;
+  if (f === 'fine') return vistaFine() + bottoneGalleria();
   return '';
 }
 function vistaPronostici() {
@@ -941,7 +988,7 @@ const FASI_SPIEGA = {
   fine: 'Le classifiche diventano visibili sui telefoni di tutti.'
 };
 const PREMIO_FAM = "La Tribù del Pigiama d'Oro";   // nome del premio famiglia
-const SUPPORTI = { timer60: 'timer 1 min', timer30: 'timer 30 s', pregi: 'conta pregi', karaoke: 'karaoke', mimo: 'carte film', canzone: 'carte canzoni', amore: 'canzone d\'amore in sottofondo' };
+const SUPPORTI = { selfie: 'selfie in diretta sulla TV', timer60: 'timer 1 min', timer30: 'timer 30 s', pregi: 'conta pregi', karaoke: 'karaoke', mimo: 'carte film', canzone: 'carte canzoni', amore: 'canzone d\'amore in sottofondo' };
 S.adm = { sez: 'arrivi', famiglie: [], persone: [], avz: null, pegni: [], carte: [], brani: [], cat: [], caricato: false, poll: null };
 
 async function caricaAdmin() {
@@ -1194,6 +1241,11 @@ function vistaShow() {
              <button class="btn ghost full" data-a="adcarta" data-v="${pg.supporto}">Nessuno indovina: cambia carta</button>`
            : `<button class="btn full" data-a="adcarta" data-v="${pg.supporto}">Pesca una carta</button>`}
            <button class="btn ghost full" data-a="adtimer" data-v="60">Timer 1 minuto</button>`) : ''}
+      ${pg && (pg.supporto === 'selfie' || (!pg.supporto && /selfie/i.test(pg.testo))) ? (tv.selfie
+        ? `<div class="card" style="border-color:var(--ok)"><b>Selfie aperti sui telefoni</b><div class="tiny mute">Ogni foto scattata compare subito sulla TV.</div></div>
+           <label class="btn ghost full filebtn">Scatta anche tu<input type="file" accept="image/*" capture="user" data-file="selfie"></label>
+           <button class="btn ghost full" data-a="adselfie" data-v="0">Chiudi i selfie</button>`
+        : `<button class="btn full" data-a="adselfie" data-v="1">Apri i selfie sui telefoni</button><p class="tiny mute">Sui telefoni dei presenti compare il pulsante "Scatta il selfie": le foto arrivano sulla TV e restano nell'app (Foto della serata).</p>`) : ''}
       ${pg && (pg.supporto === 'amore' || (!pg.supporto && /dichiarazione d.?amore/i.test(pg.testo))) ? `
         <button class="btn full" data-a="adamorepiu" style="background:linear-gradient(180deg,#FF8FA6,#E8485A);color:#fff" ${(tv.amore || 0) >= 10 ? 'disabled' : ''}>+ amore · termometro ${Math.min(10, tv.amore || 0) * 10}%</button>
         <button class="btn ghost full" data-a="adcheamore" style="border-color:#FF9EB1;color:#FF9EB1">${tv.cheAmore ? 'Che amore! (di nuovo)' : 'Che amore! · fine dichiarazione'}</button>
@@ -1239,7 +1291,7 @@ async function azioneShow(a, v, el) {
       const altri = {};
       if (tv.steps[i].k === 'fine') altri.fase = 'fine';
       else if (S.serata.fase === 'fine') altri.fase = 'premiazione';
-      await aggiornaTv({ i, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null, nomi: null }, altri);
+      await aggiornaTv({ i, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null, nomi: null, selfie: null }, altri);
       await controllaPareggio();
       return true;
     }
@@ -1254,7 +1306,7 @@ async function azioneShow(a, v, el) {
       const i = tv.i, steps = [...tv.steps];
       steps.splice(i + 1, 0, { k: 'pegno', pid: v, g: 1, extra: true }, { k: 'nopegni', altro: true });
       A.carta = null;
-      await aggiornaTv({ steps, i: i + 1, estratti: [...(tv.estratti || []), v], nomi: null, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null });
+      await aggiornaTv({ steps, i: i + 1, estratti: [...(tv.estratti || []), v], nomi: null, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null, selfie: null });
       return true;
     }
     case 'adgira': {
@@ -1279,6 +1331,7 @@ async function azioneShow(a, v, el) {
       q(sb.from('carte').update({ usata: true }).eq('id', c.id)).catch(() => {});
       await aggiornaTv({ card: Date.now(), indovinato: null }); return true;
     }
+    case 'adselfie': await aggiornaTv({ selfie: v === '1' ? { pid: s.pid, nome: nomeVisto(personaDi(s.pid) || { nome: '' }), at: Date.now() } : null }); return true;
     case 'adamorepiu': await aggiornaTv({ amore: Math.min(10, (tv.amore || 0) + 1) }); return true;
     case 'adcheamore': await aggiornaTv({ cheAmore: Date.now() }); return true;
     case 'adindovinato': {
@@ -1478,6 +1531,7 @@ document.addEventListener('change', async e => {
   if (!tipo || !t.files || !t.files[0]) return;
   const file = t.files[0];
   if (tipo === 'visogal') { t.value = ''; await prendiViso(t.dataset.dest, { file }); render(); return; }
+  if (tipo === 'selfie') { t.value = ''; toast('Invio del selfie…'); try { await inviaSelfie(file); toast('Il tuo selfie è sulla TV!'); } catch (err) { toast(erroreLeggibile(err)); } return; }
   try {
     if (tipo === 'wizfoto') {
       const blob = await riduci(file, 900);
@@ -1547,6 +1601,14 @@ document.addEventListener('click', async e => {
 
       case 'knew': S.sheet = { tipo: 'figlio', id: null, nome: '', eta: '', titolo: '', err: '' }; break;
       case 'voce': (S.sheet || S.wiz).voce = v; break;
+      case 'galleria': {
+        S.sheet = { tipo: 'galleria' }; render();
+        try { const righe = await caricaGalleria(); if (S.sheet && S.sheet.tipo === 'galleria') S.sheet.righe = righe; } catch (err) { toast(erroreLeggibile(err)); S.sheet = null; }
+        break;
+      }
+      case 'galapri': if (S.sheet) { S.sheet.apri = v; preparaSelfie(v).catch(() => {}); } break;
+      case 'galindietro': if (S.sheet) S.sheet.apri = null; break;
+      case 'galscarica': try { await scaricaSelfie(v); } catch (err) { toast(erroreLeggibile(err)); } break;
       case 'visocam': await prendiViso(v, { modo: 'camera' }); break;
       case 'kedit': {
         const k = S.members.find(m => m.id === v);

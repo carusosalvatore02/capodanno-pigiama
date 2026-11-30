@@ -111,6 +111,18 @@ input.txt{padding:13px 14px;border-radius:12px;border:1px solid var(--line);back
 .pbanner>div{font-family:Fredoka;font-weight:700;font-size:96px;color:#1B2346;background:linear-gradient(180deg,#FFD47E,#FFC145);padding:10px 44px;border-radius:28px;box-shadow:0 20px 60px rgba(0,0,0,.45);display:flex;flex-direction:column;align-items:center}
 .pbanner small{font-size:34px;margin-top:4px}
 @media (prefers-reduced-motion:reduce){.pslot.boom{animation:none}}
+
+/* faccia da selfie */
+.selfie-scena{position:absolute;inset:0;display:flex;flex-direction:column;padding:22px 40px 80px}
+.selfie-muro{flex:1;min-height:0;display:flex;gap:34px;align-items:center;margin-top:14px}
+.sgrande{flex:none;width:380px;display:flex;justify-content:center}
+.spiccole{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:18px;justify-items:center;align-content:center}
+.polaroid{background:#FFF6E5;padding:10px 10px 0;border-radius:6px;box-shadow:0 16px 34px -12px rgba(0,0,0,.7)}
+.polaroid img{width:100%;height:100%;object-fit:cover;display:block}
+.pdid{font-family:Fredoka;font-weight:600;color:#1B2346;text-align:center;font-size:18px;padding:6px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:6}
+#flash.vai{animation:flash .5s ease-out}
+@keyframes flash{0%{opacity:.85}100%{opacity:0}}
 </style>
 </head>
 <body>
