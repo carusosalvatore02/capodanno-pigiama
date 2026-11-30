@@ -328,7 +328,7 @@ $('musica').addEventListener('ended', () => {
 });
 
 // ---------------------------------------------------------------- viste
-const PREMIO_FAM = "La Tribù del Pigiama d'Oro";   // nome del premio famiglia
+const PREMIO_FAM = 'Famiglia col miglior pigiama';   // nome del premio famiglia
 const LUNA = '<svg class="moon" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="lunaM"><rect width="100" height="100" fill="#fff"/><circle cx="66" cy="44" r="29" fill="#000"/></mask><radialGradient id="lunaG" cx="35%" cy="65%" r="70%"><stop offset="0" stop-color="#FFE08A"/><stop offset="1" stop-color="#F7B733"/></radialGradient></defs><circle cx="48" cy="56" r="36" fill="url(#lunaG)" mask="url(#lunaM)"/><path d="M27 55q4 3.5 8 0" fill="none" stroke="#7A4A12" stroke-width="2" stroke-linecap="round"/><circle cx="29" cy="64" r="3.6" fill="#FF9EB1" opacity=".7"/><path d="M33 71q4 2.5 7-1" fill="none" stroke="#7A4A12" stroke-width="1.8" stroke-linecap="round"/><defs><linearGradient id="lunaC" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF6B7A"/><stop offset="1" stop-color="#D93248"/></linearGradient><linearGradient id="lunaP" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EADFCB"/></linearGradient><radialGradient id="lunaB" cx="38%" cy="35%" r="70%"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E6DAC4"/></radialGradient></defs><path d="M19.80 28.77 L21.26 28.28 L22.52 27.65 L23.72 26.99 L24.91 26.34 L26.08 25.69 L27.25 25.06 L28.42 24.46 L29.61 23.88 L30.80 23.34 L32.00 22.82 L33.21 22.35 L34.43 21.91 L35.67 21.52 L36.91 21.16 L38.17 20.85 L39.43 20.57 L40.70 20.34 L41.97 20.15 L43.25 20.01 L44.52 19.90 L45.80 19.83 L47.08 19.81 L48.36 19.83 L49.64 19.88 L50.91 19.98 L52.20 20.01 L53.48 20.10 L54.75 20.26 L56.02 20.47 L57.28 20.76 L58.52 21.11 L59.73 21.53 L60.92 22.02 L62.08 22.59 L63.19 23.23 L64.26 23.94 L65.28 24.72 L66.24 25.58 L67.14 26.50 L67.96 27.49 L65.90 30.44 L64.75 30.18 L63.59 30.00 L62.41 29.93 L61.22 29.95 L60.03 30.06 L58.84 30.27 L57.68 30.56 L56.53 30.94 L55.41 31.41 L54.33 31.95 L53.29 32.57 L52.30 33.26 L51.35 34.01 L50.47 34.83 L49.64 35.69 L48.87 36.73 L48.18 37.83 L47.57 38.96 L47.04 40.14 L46.59 41.33 L46.22 42.55 L45.94 43.76 L45.74 44.98 L45.62 46.17 L45.58 47.34 L45.61 48.48 L45.70 49.57 L45.86 50.62 L46.07 51.60 L46.33 52.53 L46.62 53.38 L46.95 54.17 L47.31 54.88 L47.68 55.53 L48.07 56.09 L48.46 56.59 L48.86 57.03 L49.27 57.42 L49.71 57.77 L50.30 58.22Z" fill="url(#lunaC)"/><rect x="12.06" y="42.48" width="42.40" height="6.4" rx="3.2" transform="rotate(-145.0 33.26 45.68)" fill="#E0951C" opacity=".28" mask="url(#lunaM)"/><rect x="12.65" y="38.50" width="44.80" height="10" rx="5" transform="rotate(-136.0 35.05 43.50)" fill="url(#lunaP)"/><circle cx="66.93" cy="32.27" r="5.5" fill="url(#lunaB)"/></svg>';
 function luci() {
   // ghirlanda: filo che pende in 4 archi lungo tutta la base, lampadine appese che brillano a turno
@@ -391,7 +391,7 @@ function vistaPremiazione() {
         ${jolly.length ? `<div class="card in3" style="margin-top:34px;font-size:30px;font-weight:800;border-color:var(--pink)">Attenzione… ${jolly.map(id => esc(nome(pers(id)))).join(' e ')} ${jolly.length > 1 ? 'avevano' : 'aveva'} giocato il jolly!</div>` : ''}</div>`;
     }
     case 'catWin': return vistaVincitore(cat, rc);
-    case 'famTitle': return `<div class="c"><div class="s in">E il premio per…</div><div class="t in2 acc" style="font-size:96px">${PREMIO_FAM}</div><div class="s in3" style="margin-top:22px">la famiglia col pigiama più bello della serata</div></div>`;
+    case 'famTitle': return `<div class="c"><div class="s in">E il premio per…</div><div class="t in2 acc" style="font-size:96px">${PREMIO_FAM}</div><div class="s in3" style="margin-top:22px">la media di stelle più alta della serata</div></div>`;
     case 'famFinal': {
       if (!R) return attesaRisultati();
       return `<div class="c"><div class="f in acc" style="font-size:42px">${PREMIO_FAM}</div><div class="t in" style="font-size:70px">Le finaliste</div>
@@ -406,11 +406,21 @@ function vistaPremiazione() {
     }
     case 'clAd': {
       if (!R) return attesaRisultati();
-      const righe = R.adulti, n = righe.length, segno = v => v == null ? '–' : (v > 0 ? '+' : '') + v;
-      // svelata dal basso: prima gli ultimi, poi il podio uno alla volta
-      return `<div class="c" style="justify-content:flex-start;padding-top:30px"><div class="t in" style="font-size:60px;margin-bottom:16px">Classifica <span class="acc">adulti</span></div>
-        <table class="cl"><tr><th>Pos.</th><th>Nome</th><th class="n">Pigiama</th><th class="n">Pronostico</th><th class="n">Jolly</th><th class="n">Totale</th></tr>
-        ${righe.slice(0, 12).map((a, i) => { const p = pers(a.persona_id); const rit = i < 3 ? (n > 3 ? Math.min(n, 12) - 3 : 0) * .25 + (3 - i) * 1.6 : (Math.min(n, 12) - 1 - i) * .25; return `<tr class="${i < 3 ? 'pod' : ''}" style="animation:in .6s ${rit.toFixed(2)}s both"><td>${i + 1}</td><td><b>${esc(nomeCompleto(p))}</b></td><td class="n">${a.pigiama}</td><td class="n">${segno(a.pronostico)}</td><td class="n">${segno(a.jolly)}</td><td class="n f">${a.totale}</td></tr>`; }).join('')}</table></div>`;
+      const righe = R.adulti, vis = T.podioVisibile || 0, segno = v => v == null ? '–' : (v > 0 ? '+' : '') + v;
+      const gradino = (pos, h) => {
+        const a = righe[pos - 1], vede = a && vis >= 4 - pos, p = a && pers(a.persona_id);
+        return `<div class="gradino g${pos}">
+          <div class="gtesta">${vede ? `<div class="pop">${av(p, pos === 1 ? 150 : 120)}</div><div class="f" style="font-size:${pos === 1 ? 32 : 26}px;margin-top:8px">${esc(nomeCompleto(p))}</div><div class="s" style="font-size:20px">${a.totale} punti</div>` : `<div class="gmist">?</div>`}</div>
+          <div class="gbase" style="height:${h}px"><span>${pos}</span></div></div>`;
+      };
+      const resto = righe.slice(3, 14);
+      return `<div style="position:absolute;inset:0;display:flex;flex-direction:column;padding:24px 40px 70px">
+        <div class="t in" style="font-size:58px;text-align:center">Classifica <span class="acc">finale</span></div>
+        <div style="flex:1;display:flex;gap:30px;align-items:flex-end;min-height:0">
+          <div class="podio">${gradino(2, 150)}${gradino(1, 210)}${gradino(3, 110)}</div>
+          ${resto.length ? `<table class="cl in2" style="width:420px;font-size:20px;align-self:center"><tr><th>Pos.</th><th>Nome</th><th class="n">Totale</th></tr>
+            ${resto.map((a, k) => `<tr><td>${k + 4}</td><td><b>${esc(nomeCompleto(pers(a.persona_id)))}</b></td><td class="n f">${a.totale}</td></tr>`).join('')}</table>` : ''}
+        </div></div>`;
     }
     case 'clFam': {
       if (!R) return attesaRisultati();
@@ -421,7 +431,7 @@ function vistaPremiazione() {
     }
     case 'fine': {
       const anno = new Date(C.DATA_FESTA || '2026-12-31T20:00:00+01:00').getFullYear() + 1;
-      const dopo = Date.now() >= mezzanotte();
+      const dopo = adesso() >= mezzanotte();
       return `<div class="aug" style="position:absolute;inset:0;justify-content:flex-start"><div class="t pop acc aug-t">${dopo ? 'Buon ' + anno + '!' : 'Buon anno!'}</div><div class="augbox"></div></div>${luci()}`;
     }
   }
@@ -844,7 +854,7 @@ function scena() {
   if (f === 'votazioni_chiuse') return `<div class="c"><div class="t in">Votazioni <span class="acc">chiuse</span></div><div class="s in2" style="margin-top:24px">Tra poco la premiazione…</div></div>${luci()}`;
   return vistaPremiazione();
 }
-function chiaveScena() { const tv = T.serata.tv || {}; return T.serata.fase + '|' + (tv.i == null ? '' : tv.i) + '|' + (T.rivelato ? 1 : 0) + '|' + (T.sp ? T.sp.id : '') + '|' + (T.girando ? 'g' : '') + (T.spinFinito || '') + '|' + ((tv.indovinato || {}).at || '') + '|' + (T.nomiFinito || '') + '|' + (tv.cheAmore || '') + '|' + ((tv.amore || 0) >= 10 ? 'pieno' : ''); }
+function chiaveScena() { const tv = T.serata.tv || {}; return T.serata.fase + '|' + (tv.i == null ? '' : tv.i) + '|' + (T.rivelato ? 1 : 0) + '|' + (T.sp ? T.sp.id : '') + '|' + (T.girando ? 'g' : '') + (T.spinFinito || '') + '|' + ((tv.indovinato || {}).at || '') + '|' + (T.nomiFinito || '') + '|' + (T.podioVisibile || 0) + '|' + (tv.cheAmore || '') + '|' + ((tv.amore || 0) >= 10 ? 'pieno' : ''); }
 function disegna() {
   if (T.girando || T.girandoNomi) return;
   // ridisegna solo se qualcosa è cambiato: altrimenti le animazioni d'ingresso ripartono di continuo
@@ -916,7 +926,7 @@ function entraPasso() {
   if (s.k === 'bimbo') { suoni.fanfara(); suoni.applausi(); coriandoli(100); }
   if (s.k === 'bimbiFine' || s.k === 'fine') { suoni.fanfara(); fuochi(); }
   if (['intro', 'catTitle', 'catFinal', 'famTitle', 'famFinal', 'pegniIntro', 'bimbiIntro'].includes(s.k)) tono(660, 0, .3, 'triangle', .15);
-  if (s.k === 'clAd') { const n = T.ris ? Math.min(T.ris.adulti.length, 12) : 0; setTimeout(() => { suoni.tamburi(1.4); }, Math.max(0, (n - 3) * 250 + 3200)); setTimeout(() => { suoni.fanfara(); coriandoli(200); }, Math.max(0, (n - 3) * 250 + 4900)); }
+  if (s.k === 'clAd') T.podioVisibile = (T.serata.tv || {}).podio || 0;
   if (s.k === 'clFam') setTimeout(() => { suoni.fanfara(); coriandoli(160); }, (T.ris ? T.ris.famiglie.length - 1 : 0) * 600 + 700);
 }
 function rivela() {
@@ -994,6 +1004,11 @@ async function suCambioSerata(nuova) {
   if (cdN.ora && cdN.ora !== cdP.ora) { T.cdStart = Date.now(); T.cdChiuso = null; }
   if (cambiataFase) aggiornaMusica();
   if (JSON.stringify(tvP.musica) !== JSON.stringify(tvN.musica)) aggiornaMusica();
+  // podio: la Regia svela 3°, 2° e 1° posto, con il rullo prima di ogni nome
+  if ((tvN.podio || 0) > (tvP.podio || 0) && !cambioPasso) {
+    const n = tvN.podio; suoni.tamburi(1.8);
+    setTimeout(() => { T.podioVisibile = n; disegna(); suoni.applausi(); coriandoli(n === 3 ? 260 : 140); if (n === 3) fuochi(); }, 1900);
+  }
   // dichiarazione d'amore: termometro e "Che amore!"
   if ((tvN.amore || 0) > (tvP.amore || 0)) {
     cuoriEsplosione(10, 1150, 300 + (10 - Math.min(10, tvN.amore)) * 28); tono(880 + tvN.amore * 40, 0, .25, 'sine', .12);
@@ -1013,11 +1028,19 @@ async function suCambioSpareggio() {
 }
 
 // ---------------------------------------------------------------- countdown di mezzanotte
-function mezzanotte() {
-  const base = new Date(C.DATA_FESTA || '2026-12-31T20:00:00+01:00');
-  const m = new Date(base); m.setHours(24, 0, 0, 0);
+// ora ufficiale: quella del server (sincronizzato con l'ora atomica), non quella del portatile
+T.scarto = 0;
+async function sincronizzaOra() {
+  try {
+    const t0 = Date.now(); const r = await q(sb.rpc('ora_server')); const t1 = Date.now();
+    const s = new Date(r).getTime(); if (!isNaN(s)) T.scarto = s - (t0 + t1) / 2;
+  } catch (e) { console.warn('ora server', e); }
+}
+const adesso = () => Date.now() + T.scarto;
+function mezzanotte() {   // mezzanotte del 1° gennaio, ora italiana (+01:00)
+  const anno = new Date(C.DATA_FESTA || '2026-12-31T20:00:00+01:00').getFullYear() + 1;
   const rinvio = ((T.serata && T.serata.tv && T.serata.tv.countdown) || {}).rinvio || 0;
-  return m.getTime() + rinvio * 60000;
+  return new Date(`${anno}-01-01T00:00:00+01:00`).getTime() + rinvio * 60000;
 }
 // Auguri dopo mezzanotte: "Buon 2027!" una volta sola, poi gli auguri a turno di ogni ospite,
 // tutti gli omini che ballano e fuochi d'artificio. Dura 20 minuti (45 secondi nella prova).
@@ -1038,6 +1061,8 @@ function creaCiclo(box, fuochiSpessi) {
 }
 function fermaCiclo(A) { if (A) { clearTimeout(A.avvio); clearInterval(A.iv); clearInterval(A.fu); } }
 function iniziaAuguri(el, anno) {
+  // rilegge i messaggi di auguri più recenti
+  q(sb.from('persone').select('*').order('creata_il')).then(l => { if (l && l.length) T.persone = l; }).catch(() => {});
   $('stage').classList.add('auguri');
   el.innerHTML = `<div class="aug"><div class="t pop acc aug-t">Buon ${anno}!</div><div class="augbox"></div></div>${luci()}`;
   T.auguri = creaCiclo(el.querySelector('.augbox'), true);
@@ -1051,10 +1076,15 @@ function iniziaAuguri(el, anno) {
 }
 function prossimoAugurio(A) {
   if (!A || !A.box || !A.box.isConnected) return;
-  if (!A.coda.length) A.coda = T.persone.filter(p => p.presente).sort(() => Math.random() - .5);
+  // prima i messaggi scritti dagli ospiti; se nessuno ha scritto, le frasi pronte
+  if (!A.coda.length) {
+    const scritti = T.persone.filter(p => p.auguri && p.auguri.trim());
+    const presenti = scritti.filter(p => p.presente);
+    A.coda = (presenti.length ? presenti : scritti.length ? scritti : T.persone.filter(p => p.presente)).sort(() => Math.random() - .5);
+  }
   const p = A.coda.shift(); if (!p) return;
   const lista = p.tipo === 'bimbo' ? AUGURI_BIMBI : AUGURI;
-  const frase = lista[Math.floor(Math.random() * lista.length)];
+  const frase = p.auguri && p.auguri.trim() ? `“${p.auguri.trim()}”` : lista[Math.floor(Math.random() * lista.length)];
   A.box.innerHTML = `<div class="augc in">${av(p, 170)}<div style="text-align:left"><div class="f" style="font-size:46px">Auguri da ${esc(nome(p))}!</div><div class="s" style="font-size:32px;margin-top:8px;max-width:680px">${esc(frase)}</div></div></div>`;
 }
 function fineAuguri() {
@@ -1066,9 +1096,9 @@ function fineAuguri() {
 function tickCountdown() {
   const el = $('cd'); let target, inizio;
   if (T.cdStart) { target = T.cdStart + 10000; inizio = T.cdStart; }
-  else { target = mezzanotte(); inizio = target - 5 * 60000; }
+  else { target = mezzanotte(); inizio = target - 60000; }   // il conto alla rovescia compare 60 secondi prima
   const durata = T.cdStart ? 45000 : 20 * 60000;   // auguri: 20 minuti (45 secondi nella prova)
-  const ora = Date.now(), resta = Math.ceil((target - ora) / 1000);
+  const ora = T.cdStart ? Date.now() : adesso(), resta = Math.ceil((target - ora) / 1000);
   const attivo = ora >= inizio && ora < target + durata;
   if (!attivo) {
     if (el.style.display !== 'none') { el.style.display = 'none'; el.dataset.modo = ''; fineAuguri(); if (T.cdStart && ora >= target + durata) T.cdStart = null; }
@@ -1136,6 +1166,7 @@ async function avvia() {
   adatta();
   if (!C.SUPABASE_URL || C.SUPABASE_URL.includes('XXXX')) { $('start').style.display = 'flex'; $('start').innerHTML = '<div class="t" style="font-size:40px">Compila config.js</div>'; return; }
   await spRitorno();   // se si rientra da Spotify, salva il collegamento
+  sincronizzaOra(); setInterval(sincronizzaOra, 10 * 60000);
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return schermataAccesso('');
   try { await caricaDati(); await aggiornaAvanzamento(); }

@@ -401,9 +401,9 @@ async function salvaFiglio(dati, id, viso) {
   if (!nome) throw new Error('Scrivi il nome del bimbo.');
   if (isNaN(eta) || eta < 0 || eta > 17) throw new Error('L\'età deve essere tra 0 e 17 anni.');
   if (!titolo) throw new Error('Scegli o scrivi un titolo buffo.');
-  const kid = id || uuid();
-  if (id) await q(sb.from('persone').update({ nome, eta, titolo_buffo: titolo }).eq('id', id));
-  else await q(sb.from('persone').insert({ id: kid, famiglia_id: S.me.famiglia_id, tipo: 'bimbo', nome, eta, titolo_buffo: titolo }));
+  const kid = id || uuid(), auguri = (dati.auguri || '').trim().slice(0, 160) || null;
+  if (id) await q(sb.from('persone').update({ nome, eta, titolo_buffo: titolo, auguri }).eq('id', id));
+  else await q(sb.from('persone').insert({ id: kid, famiglia_id: S.me.famiglia_id, tipo: 'bimbo', nome, eta, titolo_buffo: titolo, auguri }));
   if (viso) {
     const vecchio = (S.members.find(m => m.id === kid) || {}).viso_path;
     const path = await caricaFoto(`${S.me.famiglia_id}/${kid}-viso-${Date.now()}.jpg`, viso);
@@ -565,7 +565,7 @@ function vistaWizard() {
     b = `<h2>I tuoi figli</h2>
     <p class="small mute">Aggiungi i tuoi bimbi. Se il partner li ha già inseriti li trovi qui sotto. Niente figli? Vai avanti.</p>
     ${figli.map(k => `<div class="card row"><div class="grow"><b>${esc(k.nome)}</b><div class="tiny mute">${k.eta} anni · ${esc(k.titolo_buffo)}</div></div><button class="chip" data-a="kedit" data-v="${k.id}">Modifica</button></div>`).join('')}
-    ${formFiglio('k', w.kNome, w.kEta, w.kTitolo, w.kVisoPrev)}
+    ${formFiglio('k', w.kNome, w.kEta, w.kTitolo, w.kVisoPrev, null, w.kAuguri)}
     <button class="btn ghost full" data-a="kadd" ${w.busy ? 'disabled' : ''}>+ Aggiungi questo bimbo</button>`;
   }
   if (w.step === 3) {
@@ -601,14 +601,15 @@ function fotoFiglio(pre, prev, url) {
   return `<div class="photo-pick"><div class="big">${img ? `<img src="${esc(img)}" alt="">` : 'Viso<br>del bimbo'}</div>
     <div class="col grow"><button class="btn ghost" data-a="visocam" data-v="${pre === 's' ? 'sheetkid' : 'wizkid'}">Scatta</button><label class="btn ghost filebtn">Dalla galleria<input type="file" accept="image/*" data-file="visogal" data-dest="${pre === 's' ? 'sheetkid' : 'wizkid'}"></label></div></div>`;
 }
-function formFiglio(pre, nome, eta, titolo, prev, url) {
-  const K = pre === 's' ? { n: 'nome', e: 'eta', t: 'titolo' } : { n: 'kNome', e: 'kEta', t: 'kTitolo' };
+function formFiglio(pre, nome, eta, titolo, prev, url, auguri) {
+  const K = pre === 's' ? { n: 'nome', e: 'eta', t: 'titolo', a: 'auguri' } : { n: 'kNome', e: 'kEta', t: 'kTitolo', a: 'kAuguri' };
   return `<div class="card col">
     ${fotoFiglio(pre, prev, url)}
     <div class="field"><label for="${pre}-nome">Nome del bimbo</label><input id="${pre}-nome" type="text" data-k="${K.n}" value="${esc(nome)}"></div>
     <div class="field"><label for="${pre}-eta">Età (anni)</label><input id="${pre}-eta" type="number" inputmode="numeric" min="0" max="17" data-k="${K.e}" value="${esc(eta)}"></div>
     <div class="field"><label for="${pre}-tit">Titolo buffo</label><input id="${pre}-tit" type="text" data-k="${K.t}" value="${esc(titolo)}" placeholder="es. Re dei Ghiri"></div>
     <div class="chips">${TITOLI.map(t => `<button class="chip ${titolo === t ? 'on' : ''}" data-a="titolo" data-p="${pre}" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+    <div class="field"><label for="${pre}-aug">Messaggio di auguri del bimbo (facoltativo)</label><textarea id="${pre}-aug" data-k="${K.a}" maxlength="160" rows="2" placeholder="Compare sulla TV dopo la mezzanotte" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,246,229,.06);color:var(--ink);font:inherit;resize:none">${esc(auguri || '')}</textarea></div>
   </div>`;
 }
 function guidaInstallazione() {
@@ -640,8 +641,19 @@ function cardPasskey(compatta) {
   return `<div class="card col"><h3>Entra con Face ID o impronta</h3><p class="small mute">Attivalo ora: la prossima volta entri senza scrivere email e PIN.</p>
     <button class="btn full" data-a="attivapasskey">Attiva Face ID / impronta</button>${compatta ? '<button class="btn ghost full" data-a="nopasskey">Non ora</button>' : ''}</div>`;
 }
+function cardAuguri() {
+  if (!S.me || S.me.tipo !== 'adulto') return '';
+  const mio = (S.me.auguri || '').trim(), apri = S.augModifica || !mio;
+  return `<div class="card col"><h3>Il tuo messaggio di auguri</h3>
+    <p class="small mute">Scrivi due righe di auguri per tutti. La sera della festa, dopo la mezzanotte, compariranno sulla TV con la tua foto, insieme a quelle degli altri. Fino ad allora restano una sorpresa.</p>
+    ${apri ? `<textarea id="mio-auguri" maxlength="160" rows="3" placeholder="es. Che il 2027 vi porti pigiami comodi e tante risate!" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,246,229,.06);color:var(--ink);font:inherit;resize:none">${esc(mio)}</textarea>
+      <span class="tiny mute">Al massimo 160 caratteri.</span>
+      <button class="btn full" data-a="salvaauguri">Salva il messaggio</button>`
+    : `<div class="card" style="font-style:italic">“${esc(mio)}”</div><button class="btn ghost full" data-a="modauguri">Modifica il messaggio</button>`}</div>`;
+}
 function promemoria() {
   const r = [];
+  if (S.me.tipo === 'adulto' && !(S.me.auguri || '').trim()) r.push(['Scrivi il tuo messaggio di auguri', null]);
   if (!S.me.foto_path) r.push(['Carica la tua foto', 'famiglia']);
   if (!S.fam.foto_path) r.push(['Carica la foto di famiglia', 'famiglia']);
   if (S.members.filter(m => m.tipo === 'adulto').length < 2) r.push(['Il partner non si è ancora iscritto: mandagli il link', null]);
@@ -649,7 +661,7 @@ function promemoria() {
 }
 function vistaHome() {
   const fase = S.serata ? S.serata.fase : 'iscrizioni';
-  if (fase !== 'iscrizioni') return vistaSerata();
+  if (fase !== 'iscrizioni') return vistaSerata() + (['attesa', 'pronostici', 'votazioni', 'votazioni_chiuse'].includes(fase) ? cardAuguri() : '');
   {
     const v = contoAllaRovescia();
     const r = promemoria();
@@ -661,6 +673,7 @@ function vistaHome() {
         ${luci()}
       </div>
       <div class="card"><h3>Ciao ${esc(nomeVisto(S.me))}!</h3><p class="small mute">Fai parte della ${esc(nomeFamiglia(S.fam))}.</p></div>
+      ${cardAuguri()}
       ${cardPasskey(true)}
       ${r.length ? `<div class="card"><h3>Promemoria</h3>${r.map(([t, tab]) => `<div class="reminder"><span class="grow">${esc(t)}</span>${tab ? `<button class="chip" data-a="tab" data-v="${tab}">Vai</button>` : ''}</div>`).join('')}</div>` : ''}
       ${!isStandalone() ? guidaInstallazione() : ''}
@@ -705,7 +718,7 @@ function vistaSheet() {
   const s = S.sheet;
   if (s.tipo === 'galleria') return `<div class="overlay" data-a="chiudisheet"><div class="sheet" role="dialog" aria-modal="true">${vistaGalleria(s)}<button class="btn ghost full" data-a="chiudisheet">Chiudi</button></div></div>`;
   let b = '';
-  if (s.tipo === 'figlio') b = `<h2>${s.id ? 'Modifica bimbo' : 'Nuovo bimbo'}</h2>${formFiglio('s', s.nome, s.eta, s.titolo, s.visoPrev, s.visoUrl)}
+  if (s.tipo === 'figlio') b = `<h2>${s.id ? 'Modifica bimbo' : 'Nuovo bimbo'}</h2>${formFiglio('s', s.nome, s.eta, s.titolo, s.visoPrev, s.visoUrl, s.auguri)}
     ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ''}
     <button class="btn full" data-a="ssalvafiglio" ${s.busy ? 'disabled' : ''}>Salva</button>
     ${s.id ? `<button class="btn danger full" data-a="seliminafiglio" ${s.busy ? 'disabled' : ''}>${s.conferma ? 'Tocca di nuovo per eliminare' : 'Elimina'}</button>` : ''}`;
@@ -987,7 +1000,7 @@ const FASI_SPIEGA = {
   premiazione: 'Si sbloccano i risultati e parte la premiazione sulla TV.',
   fine: 'Le classifiche diventano visibili sui telefoni di tutti.'
 };
-const PREMIO_FAM = "La Tribù del Pigiama d'Oro";   // nome del premio famiglia
+const PREMIO_FAM = 'Famiglia col miglior pigiama';   // nome del premio famiglia
 const SUPPORTI = { selfie: 'selfie in diretta sulla TV', timer60: 'timer 1 min', timer30: 'timer 30 s', pregi: 'conta pregi', karaoke: 'karaoke', mimo: 'carte film', canzone: 'carte canzoni', amore: 'canzone d\'amore in sottofondo' };
 S.adm = { sez: 'arrivi', famiglie: [], persone: [], avz: null, pegni: [], carte: [], brani: [], cat: [], caricato: false, poll: null };
 
@@ -1117,6 +1130,7 @@ function sheetAdmin(s) {
     : `<div class="field"><label for="ap-cog">Cognome</label><input id="ap-cog" type="text" data-k="cognome" value="${esc(s.cognome)}"></div>
       <div class="field"><label for="ap-sop">Soprannome</label><input id="ap-sop" type="text" data-k="soprannome" value="${esc(s.soprannome)}"></div>
       ${sceltaVoce(s.voce)}`}
+    <div class="field"><label for="ap-aug">Messaggio di auguri</label><textarea id="ap-aug" data-k="auguri" maxlength="160" rows="2" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,246,229,.06);color:var(--ink);font:inherit;resize:none">${esc(s.auguri || '')}</textarea></div>
     <div class="field"><label for="ap-fam">Famiglia</label><select id="ap-fam" data-k="famiglia_id" style="padding:13px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);min-height:50px">${S.adm.famiglie.map(f => `<option value="${f.id}" ${f.id === s.famiglia_id ? 'selected' : ''}>${esc(nomeFamiglia(f))}</option>`).join('')}</select></div>
     ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ''}
     <button class="btn full" data-a="adsalvapersona" ${s.busy ? 'disabled' : ''}>Salva</button>
@@ -1208,13 +1222,19 @@ function vistaShow() {
       <div class="row"><button class="btn ghost grow" data-a="admusica">${mus.on === false ? 'Accendi' : 'Spegni'}</button><button class="btn ghost grow" data-a="adbrano">Brano successivo</button></div>
       <div class="row"><button class="btn ghost" data-a="advol" data-v="-1" aria-label="Volume giù">−</button><span class="grow" style="text-align:center">Volume ${Math.round((mus.vol == null ? .6 : mus.vol) * 100)}%</span><button class="btn ghost" data-a="advol" data-v="1" aria-label="Volume su">+</button></div>`
     : '<p class="small mute">Nessun brano: aggiungi gli MP3 nella cartella "musica" e i loro nomi in config.js.</p>'}</div>`;
-  const conto = `<div class="card col"><h3>Countdown di mezzanotte</h3><p class="small mute">Parte da solo sulla TV 5 minuti prima di mezzanotte (orologio del portatile)${cd.rinvio ? `, spostato di ${cd.rinvio} min` : ''}, e interrompe qualsiasi schermata. Dopo "Buon anno!" la TV torna dov'era. "Prova ora" fa un conto alla rovescia di 10 secondi.</p>
+  const conto = `<div class="card col"><h3>Countdown di mezzanotte</h3><p class="small mute">Parte da solo sulla TV 60 secondi prima di mezzanotte, con l'ora ufficiale italiana (presa dal server, non dal portatile)${cd.rinvio ? `, spostato di ${cd.rinvio} min` : ''}, e interrompe qualsiasi schermata. Dopo "Buon anno!" la TV torna dov'era. "Prova ora" fa un conto alla rovescia di 10 secondi.</p>
     <div class="row"><button class="btn ghost grow" data-a="adcdora">Prova ora</button><button class="btn ghost grow" data-a="adcdrinvia">Rimanda 1 min</button></div>${cd.rinvio ? `<button class="chip" data-a="adcdazzera">Annulla il rinvio</button>` : ''}</div>`;
   if (!['premiazione', 'fine'].includes(fase) || !tv.steps) {
     return `<div class="card"><h3>Premiazione</h3><p class="small mute">I comandi compaiono quando passi alla fase "Premiazione" dalla scheda Fasi.</p></div>${tvBox}${conto}${musica}`;
   }
   const s = tv.steps[tv.i], tot = tv.steps.length;
   let extra = '';
+  if (s.k === 'clAd') {
+    const pod = tv.podio || 0, posti = ['3°', '2°', '1°'];
+    extra = `<div class="col" style="margin-top:12px">
+      ${pod < 3 ? `<button class="btn full" data-a="adpodio">Svela il ${posti[pod]} posto</button><p class="tiny mute">Annuncia tu il nome: alla pressione parte il rullo e dopo 2 secondi il nome compare sulla TV.</p>` : '<p class="small">Podio completo!</p>'}
+    </div>`;
+  }
   if (s.k === 'nopegni') {
     const cand = candidatiNomi(tv), nm = tv.nomi, uscito = nm && personaDi(nm.pid);
     extra = `<div class="col" style="margin-top:12px">
@@ -1291,7 +1311,7 @@ async function azioneShow(a, v, el) {
       const altri = {};
       if (tv.steps[i].k === 'fine') altri.fase = 'fine';
       else if (S.serata.fase === 'fine') altri.fase = 'premiazione';
-      await aggiornaTv({ i, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null, nomi: null, selfie: null }, altri);
+      await aggiornaTv({ i, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null, nomi: null, selfie: null, podio: 0 }, altri);
       await controllaPareggio();
       return true;
     }
@@ -1332,6 +1352,7 @@ async function azioneShow(a, v, el) {
       await aggiornaTv({ card: Date.now(), indovinato: null }); return true;
     }
     case 'adselfie': await aggiornaTv({ selfie: v === '1' ? { pid: s.pid, nome: nomeVisto(personaDi(s.pid) || { nome: '' }), at: Date.now() } : null }); return true;
+    case 'adpodio': await aggiornaTv({ podio: Math.min(3, (tv.podio || 0) + 1) }); return true;
     case 'adamorepiu': await aggiornaTv({ amore: Math.min(10, (tv.amore || 0) + 1) }); return true;
     case 'adcheamore': await aggiornaTv({ cheAmore: Date.now() }); return true;
     case 'adindovinato': {
@@ -1405,13 +1426,13 @@ async function azioneAdmin(a, v, el) {
     }
     case 'adedit': {
       const p = personaDi(v);
-      S.sheet = { tipo: 'adpersona', id: p.id, ptipo: p.tipo, nome: p.nome, cognome: p.cognome || '', soprannome: p.soprannome || '', eta: p.eta == null ? '' : String(p.eta), titolo: p.titolo_buffo || '', famiglia_id: p.famiglia_id, isMe: p.id === S.me.id, haAccount: !!p.user_id, voce: p.voce || null, err: '' };
+      S.sheet = { tipo: 'adpersona', id: p.id, ptipo: p.tipo, nome: p.nome, cognome: p.cognome || '', soprannome: p.soprannome || '', eta: p.eta == null ? '' : String(p.eta), titolo: p.titolo_buffo || '', famiglia_id: p.famiglia_id, isMe: p.id === S.me.id, haAccount: !!p.user_id, voce: p.voce || null, auguri: p.auguri || '', err: '' };
       return true;
     }
     case 'adnew': S.sheet = { tipo: 'adpersona', id: null, ptipo: el.dataset.t, nome: '', cognome: famDi(v).cognome, soprannome: '', eta: '', titolo: '', famiglia_id: v, err: '' }; return true;
     case 'adsalvapersona': {
       const bimbo = s.ptipo === 'bimbo';
-      const campi = { nome: s.nome.trim(), famiglia_id: s.famiglia_id };
+      const campi = { nome: s.nome.trim(), famiglia_id: s.famiglia_id, auguri: (s.auguri || '').trim().slice(0, 160) || null };
       if (!campi.nome) { s.err = 'Il nome è obbligatorio.'; return true; }
       if (bimbo) {
         campi.eta = parseInt(s.eta, 10); campi.titolo_buffo = s.titolo.trim();
@@ -1592,8 +1613,8 @@ document.addEventListener('click', async e => {
       case 'kadd': {
         const w = S.wiz; w.busy = true; w.err = ''; render();
         try {
-          await salvaFiglio({ nome: w.kNome, eta: w.kEta, titolo: w.kTitolo }, null, w.kViso);
-          w.kNome = ''; w.kEta = ''; w.kTitolo = ''; w.kViso = null; w.kVisoPrev = null;
+          await salvaFiglio({ nome: w.kNome, eta: w.kEta, titolo: w.kTitolo, auguri: w.kAuguri }, null, w.kViso);
+          w.kNome = ''; w.kEta = ''; w.kTitolo = ''; w.kAuguri = ''; w.kViso = null; w.kVisoPrev = null;
           toast('Bimbo aggiunto');
         } catch (err) { w.err = erroreLeggibile(err); }
         w.busy = false; break;
@@ -1601,6 +1622,13 @@ document.addEventListener('click', async e => {
 
       case 'knew': S.sheet = { tipo: 'figlio', id: null, nome: '', eta: '', titolo: '', err: '' }; break;
       case 'voce': (S.sheet || S.wiz).voce = v; break;
+      case 'modauguri': S.augModifica = true; break;
+      case 'salvaauguri': {
+        const testo = ((document.getElementById('mio-auguri') || {}).value || '').trim().slice(0, 160);
+        try { await q(sb.from('persone').update({ auguri: testo || null }).eq('id', S.me.id)); S.me.auguri = testo || null; S.augModifica = false; toast(testo ? 'Messaggio salvato: sorpresa a mezzanotte!' : 'Messaggio tolto'); }
+        catch (err) { toast(erroreLeggibile(err)); }
+        break;
+      }
       case 'galleria': {
         S.sheet = { tipo: 'galleria' }; render();
         try { const righe = await caricaGalleria(); if (S.sheet && S.sheet.tipo === 'galleria') S.sheet.righe = righe; } catch (err) { toast(erroreLeggibile(err)); S.sheet = null; }
@@ -1612,7 +1640,7 @@ document.addEventListener('click', async e => {
       case 'visocam': await prendiViso(v, { modo: 'camera' }); break;
       case 'kedit': {
         const k = S.members.find(m => m.id === v);
-        S.sheet = { tipo: 'figlio', id: k.id, nome: k.nome, eta: String(k.eta), titolo: k.titolo_buffo, err: '', visoUrl: k.viso_path && S.urls[k.viso_path] };
+        S.sheet = { tipo: 'figlio', id: k.id, nome: k.nome, eta: String(k.eta), titolo: k.titolo_buffo, auguri: k.auguri || '', err: '', visoUrl: k.viso_path && S.urls[k.viso_path] };
         break;
       }
       case 'ssalvafiglio': {
