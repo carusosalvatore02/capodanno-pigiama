@@ -228,13 +228,15 @@ function ascoltaSerata() {
 const PASSKEY_OK = !!(window.PublicKeyCredential && navigator.credentials);
 function leggiLogin() {
   const v = id => (document.getElementById(id)?.value || '').trim();
-  if (document.getElementById('email')) S.login.email = v('email').toLowerCase();
-  return { email: S.login.email, pin: v('pin').replace(/\D/g, ''), pin2: v('pin2').replace(/\D/g, '') };
+  if (document.getElementById('email')) S.login.email = v('email').toLowerCase().replace(/\s+/g, '');
+  // nome utente creato dall'organizzatore (es. roberta.alaimo) → account @pigiama.it
+  const email = S.login.email && !S.login.email.includes('@') ? S.login.email + '@pigiama.it' : S.login.email;
+  return { email, pin: v('pin').replace(/\D/g, ''), pin2: v('pin2').replace(/\D/g, '') };
 }
 async function entra() {
   const L = S.login, d = leggiLogin();
   L.err = '';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) { L.err = 'Scrivi un indirizzo email valido.'; return render(); }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) { L.err = L.step === 'nuovo' ? 'Scrivi un indirizzo email valido.' : 'Scrivi il nome utente (es. mario.rossi) o la tua email.'; return render(); }
   if (d.pin.length !== 6) { L.err = 'Il PIN deve avere 6 cifre.'; return render(); }
   if (L.step === 'nuovo' && d.pin !== d.pin2) { L.err = 'I due PIN non coincidono.'; return render(); }
   L.busy = true; render();
@@ -256,7 +258,7 @@ async function entraConPasskey() {
     await q(sb.auth.signInWithPasskey());
     S.screen = 'loading'; render();
     await caricaTutto();
-  } catch (e) { S.login.err = 'Face ID / impronta non riuscito o annullato. Entra con email e PIN: poi potrai attivarlo su questo telefono.'; }
+  } catch (e) { S.login.err = 'Face ID / impronta non riuscito o annullato. Entra con nome utente (o email) e PIN: poi potrai attivarlo su questo telefono.'; }
   S.login.busy = false; render();
 }
 async function controllaPasskey() {
@@ -507,8 +509,8 @@ function vistaLogin() {
       <p class="tiny mute" style="text-align:center">Funziona se l'hai attivato su questo telefono. Altrimenti usa email e PIN.</p>` : ''}
     <div class="seg"><button class="${!nuovo ? 'on' : ''}" data-a="logintab" data-v="accedi">Ho già un account</button><button class="${nuovo ? 'on' : ''}" data-a="logintab" data-v="nuovo">Prima volta</button></div>
     ${nuovo ? '<p class="small mute">Scegli un PIN di 6 cifre facile da ricordare: ti servirà per entrare da un altro telefono.</p>' : ''}
-    <div class="field"><label for="email">La tua email</label>
-      <input id="email" type="email" autocomplete="username" inputmode="email" value="${esc(L.email)}" placeholder="nome@email.it"></div>
+    <div class="field"><label for="email">${nuovo ? 'La tua email' : 'Nome utente o email'}</label>
+      <input id="email" type="${nuovo ? 'email' : 'text'}" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(L.email)}" placeholder="${nuovo ? 'nome@email.it' : 'es. mario.rossi'}"></div>
     <div class="field"><label for="pin">${nuovo ? 'Scegli un PIN di 6 cifre' : 'Il tuo PIN'}</label>
       <input id="pin" class="otp" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="${nuovo ? 'new-password' : 'current-password'}" placeholder="••••••"></div>
     ${nuovo ? `<div class="field"><label for="pin2">Ripeti il PIN</label><input id="pin2" class="otp" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" placeholder="••••••"></div>` : ''}
