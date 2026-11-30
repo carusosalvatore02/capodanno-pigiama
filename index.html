@@ -173,10 +173,13 @@ body{background:radial-gradient(120% 60% at 50% -10%,#2B3A78 0%,rgba(27,35,70,0)
 .festa{position:relative;overflow:hidden;text-align:center;padding:22px 16px 14px;background:radial-gradient(90% 70% at 85% 0%,rgba(255,200,87,.18),rgba(255,200,87,0) 60%),linear-gradient(180deg,#26326A,#1D2650)}
 .festa .moon{position:absolute;right:-4px;top:-6px;width:68px;height:68px;transform:rotate(-8deg);opacity:.95}
 .festa .tit{font-family:'Fredoka';font-weight:600;font-size:17px;color:var(--mute);text-align:left;max-width:70%}
-.conta{display:flex;justify-content:center;gap:8px;margin:30px 0 6px}
-.conta div{min-width:68px;padding:10px 4px 8px;border-radius:16px;background:rgba(10,14,36,.45);box-shadow:inset 0 1px 0 rgba(255,246,229,.08),inset 0 -2px 0 rgba(0,0,0,.25)}
-.conta b{display:block;font-family:'Fredoka';font-weight:700;font-size:38px;line-height:1;color:var(--acc);font-variant-numeric:tabular-nums}
+.conta{display:flex;justify-content:center;gap:8px;margin:30px 0 8px}
+.conta div{flex:1;min-width:0;max-width:96px;padding:14px 2px 10px;border-radius:16px;background:rgba(10,14,36,.45);box-shadow:inset 0 1px 0 rgba(255,246,229,.08),inset 0 -2px 0 rgba(0,0,0,.25)}
+.conta b{display:block;font-family:'Fredoka';font-weight:700;font-size:46px;line-height:1;color:var(--acc);font-variant-numeric:tabular-nums}
 .conta span{display:block;margin-top:4px;font-size:12px;font-weight:800;color:var(--mute)}
+.festa .lights{max-width:none;height:50px;margin-top:10px}
+.festa .lights i{width:13px;height:19px}
+.festa .lights i::before{left:3.5px;width:6px}
 .festa .sotto{font-family:'Fredoka';font-weight:600;font-size:19px}
 /* ingresso delle schede, una dopo l'altra */
 .body.in{animation:none}
