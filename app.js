@@ -121,26 +121,169 @@ async function inviaSelfie(file) {
   await q(sb.storage.from('selfie').upload(path, blob, { contentType: 'image/jpeg' }));
   await q(sb.from('selfie').insert({ autore_id: S.me.id, soggetto_id: sog || null, path }));
 }
-async function caricaGalleria() {
-  const righe = await q(sb.from('selfie').select('*').order('creata_il', { ascending: false }));
-  const mancano = righe.map(r => r.path).filter(p => !S.selfieUrl[p]);
-  if (mancano.length) {
-    const d = await q(sb.storage.from('selfie').createSignedUrls(mancano, 60 * 60 * 6));
-    (d || []).forEach(x => { if (x.signedUrl) S.selfieUrl[x.path] = x.signedUrl; });
+// ---------------------------------------------------------------- foto e video della serata (galleria di tutti)
+// Ogni elemento: { k: chiave unica, b: spazio ('ricordi' | 'selfie'), tipo, path, anteprima, autore_id, bytes, mime, id }
+S.galUrl = {};   // 'spazio/percorso' → indirizzo firmato
+const chiaveFile = (b, p) => b + '/' + p;
+async function firma(b, paths) {
+  const manca = [...new Set(paths.filter(p => p && !S.galUrl[chiaveFile(b, p)]))];
+  for (let i = 0; i < manca.length; i += 100) {
+    const d = await q(sb.storage.from(b).createSignedUrls(manca.slice(i, i + 100), 60 * 60 * 12));
+    (d || []).forEach(x => { if (x.signedUrl) S.galUrl[chiaveFile(b, x.path)] = x.signedUrl; });
   }
-  return righe;
 }
-S.selfieBlob = {};
-async function preparaSelfie(path) { const url = S.selfieUrl[path]; if (url && !S.selfieBlob[path]) S.selfieBlob[path] = await (await fetch(url)).blob(); }
-async function scaricaSelfie(path) {
-  // la foto è già pronta in memoria: così il telefono apre subito "Salva immagine" al tocco
-  if (!S.selfieBlob[path]) await preparaSelfie(path);
-  const blob = S.selfieBlob[path]; if (!blob) return;
-  const file = new File([blob], 'capodanno-in-pigiama-' + path, { type: 'image/jpeg' });
-  // sul telefono si apre "Salva immagine"; sul computer parte il download
-  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'Capodanno in Pigiama' }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  const u = URL.createObjectURL(blob), l = document.createElement('a'); l.href = u; l.download = file.name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+async function caricaGalleria() {
+  const [ric, sel] = await Promise.all([
+    q(sb.from('ricordi').select('*').order('creata_il', { ascending: false })).catch(() => []),
+    q(sb.from('selfie').select('*').order('creata_il', { ascending: false })).catch(() => [])
+  ]);
+  const el = [
+    ...ric.map(r => ({ k: 'r' + r.id, id: r.id, b: 'ricordi', tipo: r.tipo, path: r.path, anteprima: r.anteprima || (r.tipo === 'foto' ? r.path : null), autore_id: r.autore_id, bytes: r.bytes, mime: r.mime, quando: r.creata_il })),
+    ...sel.map(r => ({ k: 's' + r.id, id: r.id, b: 'selfie', tipo: 'foto', path: r.path, anteprima: r.path, autore_id: r.autore_id, quando: r.creata_il }))
+  ].sort((x, y) => (y.quando || '').localeCompare(x.quando || ''));
+  await Promise.all([firma('ricordi', el.filter(x => x.b === 'ricordi').map(x => x.anteprima)), firma('selfie', el.filter(x => x.b === 'selfie').map(x => x.path))]);
+  S.galleria = el;
+  return el;
 }
+const urlAnteprima = x => x && x.anteprima && S.galUrl[chiaveFile(x.b, x.anteprima)];
+S.galBlob = {};
+async function urlPieno(x) { await firma(x.b, [x.path]); return S.galUrl[chiaveFile(x.b, x.path)]; }
+async function preparaFile(x) {
+  // le foto e i video piccoli si preparano in memoria: così al tocco il telefono apre subito "Salva"
+  if (S.galBlob[x.k] || (x.bytes && x.bytes > 120 * 1024 * 1024)) return;
+  const u = await urlPieno(x); if (u) S.galBlob[x.k] = await (await fetch(u)).blob();
+}
+function nomeFile(x) {
+  const est = x.tipo === 'video' ? ((x.path.match(/\.(\w+)$/) || [])[1] || 'mp4') : 'jpg';
+  return `capodanno-in-pigiama-${(x.quando || '').slice(11, 19).replace(/:/g, '') || x.id.slice(0, 6)}.${est}`;
+}
+async function scaricaFile(x) {
+  if (!S.galBlob[x.k]) { try { await preparaFile(x); } catch (e) { /* sotto: link diretto */ } }
+  const blob = S.galBlob[x.k];
+  if (blob) {
+    const file = new File([blob], nomeFile(x), { type: blob.type || (x.tipo === 'video' ? 'video/mp4' : 'image/jpeg') });
+    // sul telefono si apre "Salva immagine / Salva video"; sul computer parte il download
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'Capodanno in Pigiama' }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    const u = URL.createObjectURL(blob), l = document.createElement('a'); l.href = u; l.download = file.name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 8000);
+    return;
+  }
+  // video molto grandi: link diretto con "scarica"
+  const d = await q(sb.storage.from(x.b).createSignedUrl(x.path, 60 * 60, { download: nomeFile(x) }));
+  const l = document.createElement('a'); l.href = d.signedUrl; l.target = '_blank'; l.rel = 'noopener'; document.body.appendChild(l); l.click(); l.remove();
+}
+async function eliminaRicordo(x) {
+  await q(sb.from('ricordi').delete().eq('id', x.id));
+  try { await sb.storage.from('ricordi').remove([...new Set([x.path, x.anteprima].filter(Boolean))]); } catch (e) { /* non bloccante */ }
+  S.galleria = (S.galleria || []).filter(y => y.k !== x.k);
+}
+
+// ---- caricamento: foto ridotte (2400 px) con miniatura, video originali a pezzi da 6 MB (riprende se la rete cade)
+S.up = { coda: [], fatti: 0, totale: 0, errori: 0, perc: 0, attivo: false };
+function miniaturaVideo(file) {
+  return new Promise(ok => {
+    const v = document.createElement('video'), u = URL.createObjectURL(file);
+    let fatto = false; const fine = b => { if (fatto) return; fatto = true; URL.revokeObjectURL(u); v.removeAttribute('src'); v.load(); ok(b); };
+    setTimeout(() => fine(null), 8000);
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = u;
+    v.onloadeddata = () => { try { v.currentTime = Math.min(1, (v.duration || 2) / 3); } catch (e) { fine(null); } };
+    v.onseeked = () => {
+      try {
+        const w = v.videoWidth, h = v.videoHeight; if (!w || !h) return fine(null);
+        const sc = Math.min(1, 640 / Math.max(w, h)), c = document.createElement('canvas');
+        c.width = Math.round(w * sc); c.height = Math.round(h * sc); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        c.toBlob(b => fine(b && b.size ? b : null), 'image/jpeg', .8);
+      } catch (e) { fine(null); }
+    };
+    v.onerror = () => fine(null);
+  });
+}
+async function caricaGrande(bucket, path, file, tipo, avanzamento) {
+  const PEZZO = 6 * 1024 * 1024;
+  if (file.size <= PEZZO) {
+    await q(sb.storage.from(bucket).upload(path, file, { contentType: tipo, upsert: false }));
+    avanzamento(1); return;
+  }
+  const { data: { session } } = await sb.auth.getSession();
+  const base = /^https:\/\/([a-z0-9]+)\.supabase\.co/.test(C.SUPABASE_URL) ? C.SUPABASE_URL.replace('.supabase.co', '.storage.supabase.co') : C.SUPABASE_URL;
+  const b64 = s => btoa(unescape(encodeURIComponent(s)));
+  const H = { authorization: 'Bearer ' + session.access_token, apikey: C.SUPABASE_ANON_KEY, 'tus-resumable': '1.0.0' };
+  const r0 = await fetch(base + '/storage/v1/upload/resumable', { method: 'POST', headers: { ...H, 'upload-length': String(file.size), 'x-upsert': 'false',
+    'upload-metadata': `bucketName ${b64(bucket)},objectName ${b64(path)},contentType ${b64(tipo)},cacheControl ${b64('3600')}` } });
+  if (r0.status !== 201) throw new Error('Caricamento non partito (' + r0.status + '): ' + (await r0.text()).slice(0, 120));
+  let dove = r0.headers.get('location'); if (!dove) throw new Error('Caricamento non partito');
+  if (dove.startsWith('/')) dove = new URL(dove, base).href;
+  let off = 0, tentativi = 0;
+  while (off < file.size) {
+    try {
+      const r = await fetch(dove, { method: 'PATCH', headers: { ...H, 'upload-offset': String(off), 'content-type': 'application/offset+octet-stream' }, body: file.slice(off, off + PEZZO) });
+      if (r.status !== 204) throw new Error('pezzo ' + r.status);
+      off = +r.headers.get('upload-offset') || off + PEZZO; tentativi = 0; avanzamento(off / file.size);
+    } catch (e) {
+      if (++tentativi > 6) throw new Error('La connessione è caduta troppe volte: riprova più tardi.');
+      await new Promise(ok => setTimeout(ok, 1500 * tentativi));
+      // chiedo al server fin dove è arrivato, e riparto da lì
+      try { const h = await fetch(dove, { method: 'HEAD', headers: H }); const o = h.headers.get('upload-offset'); if (o != null) off = +o; } catch (e2) { /* riprovo */ }
+    }
+  }
+}
+async function caricaRicordo(file) {
+  const video = /^video\//.test(file.type) || /\.(mov|mp4|m4v|webm|3gp)$/i.test(file.name || '');
+  const id = uuid(), cartella = `${S.me.famiglia_id}/${S.me.id}`;
+  let path, anteprima = null, tipo, blob = file;
+  const prog = f => { S.up.perc = f; disegnaCaricamento(); };
+  if (video) {
+    const est = ((file.name || '').match(/\.(\w+)$/) || [])[1] || (file.type.split('/')[1] || 'mp4').replace('quicktime', 'mov');
+    tipo = file.type || 'video/mp4'; path = `${cartella}/${id}.${est.toLowerCase()}`;
+    const mini = await miniaturaVideo(file);
+    if (mini) { anteprima = `${cartella}/${id}-mini.jpg`; await q(sb.storage.from('ricordi').upload(anteprima, mini, { contentType: 'image/jpeg' })); }
+  } else {
+    blob = await riduci(file, 2400); tipo = blob.type || 'image/jpeg';
+    path = `${cartella}/${id}.jpg`;
+    const mini = await riduci(file, 600).catch(() => null);
+    if (mini && mini !== file) { anteprima = `${cartella}/${id}-mini.jpg`; await q(sb.storage.from('ricordi').upload(anteprima, mini, { contentType: 'image/jpeg' })); }
+  }
+  await caricaGrande('ricordi', path, blob, tipo, prog);
+  await q(sb.from('ricordi').insert({ id, autore_id: S.me.id, tipo: video ? 'video' : 'foto', path, anteprima, mime: tipo, bytes: blob.size }));
+}
+async function aggiungiCoda(files) {
+  const U = S.up;
+  U.coda.push(...files); U.totale += files.length;
+  if (U.attivo) return disegnaCaricamento();
+  U.attivo = true; render();
+  while (U.coda.length) {
+    const f = U.coda.shift(); U.perc = 0; disegnaCaricamento();
+    try { await caricaRicordo(f); U.fatti++; }
+    catch (e) { U.errori++; console.warn('ricordo', e); toast((f.name ? f.name + ': ' : '') + erroreLeggibile(e)); }
+  }
+  const ok = U.fatti, ko = U.errori;
+  Object.assign(U, { coda: [], fatti: 0, totale: 0, errori: 0, perc: 0, attivo: false });
+  toast(ok ? `${ok === 1 ? 'Caricato' : ok + ' caricati'}! Grazie 📸${ko ? ` (${ko} non riusciti)` : ''}` : 'Caricamento non riuscito');
+  try { await caricaGalleria(); } catch (e) { /* niente */ }
+  render();
+}
+function testoCaricamento() {
+  const U = S.up, n = U.fatti + U.errori + 1;
+  return `Caricamento ${Math.min(n, U.totale)} di ${U.totale} · ${Math.round(U.perc * 100)}%`;
+}
+function disegnaCaricamento() {
+  const el = document.getElementById('up-stato'); if (!el) return;
+  el.querySelector('span').textContent = testoCaricamento();
+  el.querySelector('i').style.width = Math.round(S.up.perc * 100) + '%';
+}
+function cardRicordi() {
+  if (!S.me) return '';
+  const U = S.up, ult = (S.galleria || []).filter(urlAnteprima).slice(0, 3);
+  const n = (S.galleria || []).length;
+  return `<div class="card ricordi">
+    <div class="pila" aria-hidden="true">${(ult.length ? ult : [null, null, null]).map((x, i) => `<span class="pol" style="--r:${[-8, 5, -2][i]}deg">${x ? `<img src="${esc(urlAnteprima(x))}" alt="">${x.tipo === 'video' ? '<b>▶</b>' : ''}` : '<em>📸</em>'}</span>`).join('')}</div>
+    <h3>Le foto della serata</h3>
+    <p class="small">Scatta e carica foto e video della festa: <b>le foto compaiono sulla TV</b> come polaroid, e tutti possono rivederle e scaricarle.</p>
+    ${U.attivo ? `<div class="up" id="up-stato"><span>${esc(testoCaricamento())}</span><div><i style="width:${Math.round(U.perc * 100)}%"></i></div><em class="tiny mute">Tieni l'app aperta finché finisce.</em></div>` : ''}
+    <div class="row"><label class="btn filebtn grow">Scatta una foto<input type="file" accept="image/*" capture="environment" data-file="ricordo"></label><label class="btn filebtn grow">Gira un video<input type="file" accept="video/*" capture="environment" data-file="ricordo"></label></div>
+    <label class="btn ghost full filebtn">Carica dalla galleria del telefono<input type="file" accept="image/*,video/*" multiple data-file="ricordo"></label>
+    <button class="btn ghost full" data-a="galleria">${n ? `Guarda tutte (${n})` : 'Guarda la galleria'}</button></div>`;
+}
+function bottoneGalleria() { return `<button class="btn ghost full" data-a="galleria">Foto e video della serata</button>`; }
 function cardSelfie() {
   const tv = (S.serata && S.serata.tv) || {};
   if (!tv.selfie || !S.me || !S.me.presente) return '';
@@ -149,7 +292,6 @@ function cardSelfie() {
     <label class="btn full filebtn">Scatta il selfie<input type="file" accept="image/*" capture="user" data-file="selfie"></label>
     <label class="btn ghost full filebtn">Scegli dalla galleria<input type="file" accept="image/*" data-file="selfie"></label></div>`;
 }
-function bottoneGalleria() { return `<button class="btn ghost full" data-a="galleria">Foto della serata</button>`; }
 
 async function preparaUrl(paths) {
   const mancanti = [...new Set(paths.filter(p => p && !S.urls[p]))];
@@ -192,6 +334,7 @@ async function caricaTutto() {
     ascoltaSerata();
     await caricaFase();
     controllaPasskey().then(render);
+    caricaGalleria().then(() => { if (!S.sheet) render(); }).catch(() => {});
   } catch (e) {
     console.error(e);
     toast(erroreLeggibile(e));
@@ -214,9 +357,19 @@ function ascoltaSerata() {
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'serata' }, p => {
       const primaSp = S.serata && S.serata.spareggio_id, primaFase = S.serata && S.serata.fase;
       S.serata = p.new;
-      if (p.new.spareggio_id && p.new.spareggio_id !== primaSp && S.tab !== 'admin') { S.tab = 'home'; S.sheet = null; try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { /* niente */ } }
-      if (p.new.fase !== primaFase && S.tab !== 'admin') S.tab = 'home';
+      if (p.new.spareggio_id && p.new.spareggio_id !== primaSp && !inRegia()) { S.tab = 'home'; S.sheet = null; try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { /* niente */ } }
+      if (p.new.fase !== primaFase && !inRegia()) S.tab = 'home';
       caricaFase().catch(e => console.warn(e)).finally(render);
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'ricordi' }, () => {
+      // foto nuove: aggiorno la galleria (senza disturbare chi sta scrivendo)
+      clearTimeout(S.galTimer);
+      S.galTimer = setTimeout(async () => {
+        try { await caricaGalleria(); } catch (e) { return; }
+        const scrive = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+        if (S.sheet && S.sheet.tipo === 'galleria' && !S.sheet.apri) { S.sheet.righe = S.galleria; render(); }
+        else if (!S.sheet && !scrive && S.tab === 'home') render();
+      }, 2500);
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'spareggi' }, () => {
       caricaSpareggio().catch(e => console.warn(e)).finally(render);
@@ -375,7 +528,7 @@ async function aggiornaOmini(forza) {
     riquadri: () => [...document.querySelectorAll('#app .card')]
   });
   const scrive = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox';
-  const pausa = !!S.sheet || S.tab === 'admin' || S.screen === 'loading' || scrive;
+  const pausa = !!S.sheet || inRegia() || S.screen === 'loading' || scrive;
   OM.pausa(pausa);
   const registrato = S.screen === 'main' && S.me;
   const chiave = registrato ? 'veri' : 'finti';
@@ -444,6 +597,7 @@ const ICONE = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>',
   famiglia: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M15 14.5c.6-.3 1.3-.5 2-.5 2.8 0 4 2 4 4.5"/></svg>',
   regole: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h4"/></svg>',
+  cruscotto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="M12 17l4-5"/><circle cx="12" cy="17" r="1.4"/><path d="M6.2 11.2l1 .8M12 7.5v1.3M17.8 11.2l-1 .8"/></svg>',
   admin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
   luna: '<svg class="moon" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="lunaM"><rect width="100" height="100" fill="#fff"/><circle cx="66" cy="44" r="29" fill="#000"/></mask><radialGradient id="lunaG" cx="35%" cy="65%" r="70%"><stop offset="0" stop-color="#FFE08A"/><stop offset="1" stop-color="#F7B733"/></radialGradient></defs><circle cx="48" cy="56" r="36" fill="url(#lunaG)" mask="url(#lunaM)"/><path d="M27 55q4 3.5 8 0" fill="none" stroke="#7A4A12" stroke-width="2" stroke-linecap="round"/><circle cx="29" cy="64" r="3.6" fill="#FF9EB1" opacity=".7"/><path d="M33 71q4 2.5 7-1" fill="none" stroke="#7A4A12" stroke-width="1.8" stroke-linecap="round"/><defs><linearGradient id="lunaC" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF6B7A"/><stop offset="1" stop-color="#D93248"/></linearGradient><linearGradient id="lunaP" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EADFCB"/></linearGradient><radialGradient id="lunaB" cx="38%" cy="35%" r="70%"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E6DAC4"/></radialGradient></defs><path d="M19.80 28.77 L21.26 28.28 L22.52 27.65 L23.72 26.99 L24.91 26.34 L26.08 25.69 L27.25 25.06 L28.42 24.46 L29.61 23.88 L30.80 23.34 L32.00 22.82 L33.21 22.35 L34.43 21.91 L35.67 21.52 L36.91 21.16 L38.17 20.85 L39.43 20.57 L40.70 20.34 L41.97 20.15 L43.25 20.01 L44.52 19.90 L45.80 19.83 L47.08 19.81 L48.36 19.83 L49.64 19.88 L50.91 19.98 L52.20 20.01 L53.48 20.10 L54.75 20.26 L56.02 20.47 L57.28 20.76 L58.52 21.11 L59.73 21.53 L60.92 22.02 L62.08 22.59 L63.19 23.23 L64.26 23.94 L65.28 24.72 L66.24 25.58 L67.14 26.50 L67.96 27.49 L65.90 30.44 L64.75 30.18 L63.59 30.00 L62.41 29.93 L61.22 29.95 L60.03 30.06 L58.84 30.27 L57.68 30.56 L56.53 30.94 L55.41 31.41 L54.33 31.95 L53.29 32.57 L52.30 33.26 L51.35 34.01 L50.47 34.83 L49.64 35.69 L48.87 36.73 L48.18 37.83 L47.57 38.96 L47.04 40.14 L46.59 41.33 L46.22 42.55 L45.94 43.76 L45.74 44.98 L45.62 46.17 L45.58 47.34 L45.61 48.48 L45.70 49.57 L45.86 50.62 L46.07 51.60 L46.33 52.53 L46.62 53.38 L46.95 54.17 L47.31 54.88 L47.68 55.53 L48.07 56.09 L48.46 56.59 L48.86 57.03 L49.27 57.42 L49.71 57.77 L50.30 58.22Z" fill="url(#lunaC)"/><rect x="12.06" y="42.48" width="42.40" height="6.4" rx="3.2" transform="rotate(-145.0 33.26 45.68)" fill="#E0951C" opacity=".28" mask="url(#lunaM)"/><rect x="12.65" y="38.50" width="44.80" height="10" rx="5" transform="rotate(-136.0 35.05 43.50)" fill="url(#lunaP)"/><circle cx="66.93" cy="32.27" r="5.5" fill="url(#lunaB)"/></svg>'
 };
@@ -629,8 +783,9 @@ function vistaMain() {
   if (S.tab === 'famiglia') corpo = vistaFamiglia();
   if (S.tab === 'regole') corpo = vistaRegole();
   if (S.tab === 'admin') corpo = vistaAdmin();
-  const voci = [['home', 'Home'], ['famiglia', 'La mia famiglia'], ['regole', 'Regole']];
-  if (S.me.is_admin) voci.push(['admin', 'Regia']);
+  if (S.tab === 'cruscotto') corpo = vistaCruscotto();
+  const voci = [['home', 'Home'], ['famiglia', S.me.is_admin ? 'Famiglia' : 'La mia famiglia'], ['regole', 'Regole']];
+  if (S.me.is_admin) voci.push(['cruscotto', 'Cruscotto'], ['admin', 'Regia']);
   const nav = voci
     .map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-a="tab" data-v="${k}" aria-current="${S.tab === k ? 'page' : 'false'}">${ICONE[k]}${l}</button>`).join('');
   return `${testata(`<button data-a="tab" data-v="famiglia" style="background:none;border:0;padding:0" aria-label="La mia famiglia">${avatar(S.me, 38)}</button>`)}
@@ -668,7 +823,9 @@ function promemoria() {
 }
 function vistaHome() {
   const fase = S.serata ? S.serata.fase : 'iscrizioni';
-  if (fase !== 'iscrizioni') return vistaSerata() + (['attesa', 'pronostici', 'votazioni', 'votazioni_chiuse'].includes(fase) ? cardAuguri() : '');
+  const primaTv = S.serata.tv && S.serata.tv.prima && !['premiazione', 'fine'].includes(fase)
+    ? `${cardSelfie()}<div class="card" style="text-align:center;border-color:var(--acc)"><div class="f" style="font-size:26px;color:var(--acc)">Occhi sulla TV!</div><p class="small">Pegni e premiazione dei bimbi in corso.${fase === 'votazioni' ? ' Puoi continuare a votare qui sotto.' : ''}</p></div>` : '';
+  if (fase !== 'iscrizioni') return primaTv + vistaSerata() + (['premiazione', 'fine'].includes(fase) ? '' : cardRicordi()) + (['attesa', 'pronostici', 'votazioni', 'votazioni_chiuse'].includes(fase) ? cardAuguri() : '');
   {
     const v = contoAllaRovescia();
     const r = promemoria();
@@ -679,6 +836,7 @@ function vistaHome() {
         : `<div class="f" style="font-size:30px;color:var(--acc);margin-top:20px">Ci siamo!</div><p class="mute">Benvenuti alla festa: tra poco si parte.</p>`}
         ${luci()}
       </div>
+      ${cardRicordi()}
       <div class="card"><h3>Ciao ${esc(nomeVisto(S.me))}!</h3><p class="small mute">Fai parte della ${esc(nomeFamiglia(S.fam))}.</p></div>
       ${cardAuguri()}
       ${cardPasskey(true)}
@@ -715,11 +873,22 @@ function vistaRegole() {
 
 // ---- finestre
 function vistaGalleria(s) {
-  if (!s.righe) return `<h2>Foto della serata</h2><div class="center" style="padding:30px"><div class="spinner"></div></div>`;
-  if (s.apri) return `<h2>Foto della serata</h2><img src="${esc(S.selfieUrl[s.apri] || '')}" alt="" style="width:100%;border-radius:16px">
-    <button class="btn full" data-a="galscarica" data-v="${esc(s.apri)}">Scarica la foto</button><button class="btn ghost full" data-a="galindietro">Tutte le foto</button>`;
-  return `<h2>Foto della serata</h2><p class="small mute">${s.righe.length ? `${s.righe.length} foto. Tocca una foto per aprirla e scaricarla.` : 'Ancora nessuna foto.'}</p>
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${s.righe.map(r => `<button data-a="galapri" data-v="${esc(r.path)}" style="padding:0;border:0;background:var(--bg2);border-radius:10px;overflow:hidden;aspect-ratio:3/4"><img src="${esc(S.selfieUrl[r.path] || '')}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block"></button>`).join('')}</div>`;
+  const tit = '<h2>Foto e video della serata</h2>';
+  if (!s.righe) return `${tit}<div class="center" style="padding:30px"><div class="spinner"></div></div>`;
+  const x = s.apri && s.righe.find(y => y.k === s.apri);
+  if (x) {
+    const mio = x.b === 'ricordi' && (x.autore_id === S.me.id || S.me.is_admin), a = (S.g && S.g.tutti || []).find(p => p.id === x.autore_id) || (S.adm && S.adm.persone || []).find(p => p.id === x.autore_id);
+    const u = S.galUrl[chiaveFile(x.b, x.path)];
+    return `${tit}${a ? `<p class="small mute">di ${esc(nomeVisto(a))}</p>` : ''}
+      ${x.tipo === 'video' ? `<video src="${esc(u || '')}" poster="${esc(urlAnteprima(x) || '')}" controls playsinline preload="metadata" style="width:100%;max-height:60vh;border-radius:16px;background:#000"></video>`
+        : `<img src="${esc(u || urlAnteprima(x) || '')}" alt="" style="width:100%;border-radius:16px">`}
+      <button class="btn full" data-a="galscarica" data-v="${esc(x.k)}">${x.tipo === 'video' ? 'Scarica il video' : 'Scarica la foto'}</button>
+      ${mio ? `<button class="btn ghost full" data-a="galelimina" data-v="${esc(x.k)}" style="color:var(--pink)">${s.conferma === x.k ? 'Tocca di nuovo per eliminare' : 'Elimina'}</button>` : ''}
+      <button class="btn ghost full" data-a="galindietro">Tutte le foto e i video</button>`;
+  }
+  const nf = s.righe.filter(y => y.tipo === 'foto').length, nv = s.righe.length - nf;
+  return `${tit}<p class="small mute">${s.righe.length ? `${nf} foto${nv ? ` e ${nv} video` : ''}. Tocca per aprire e scaricare.` : 'Ancora niente: carica la prima!'}</p>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${s.righe.map(y => `<button data-a="galapri" data-v="${esc(y.k)}" style="position:relative;padding:0;border:0;background:var(--bg2);border-radius:10px;overflow:hidden;aspect-ratio:3/4">${urlAnteprima(y) ? `<img src="${esc(urlAnteprima(y))}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">` : '<span style="font-size:26px">🎬</span>'}${y.tipo === 'video' ? '<b style="position:absolute;right:6px;bottom:6px;background:rgba(11,16,48,.7);color:#fff;border-radius:999px;width:26px;height:26px;display:grid;place-items:center;font-size:12px">▶</b>' : ''}</button>`).join('')}</div>`;
 }
 function vistaSheet() {
   const s = S.sheet;
@@ -900,8 +1069,8 @@ function vistaSerata() {
   if (f === 'pronostici') return vistaPronostici();
   if (f === 'votazioni') return vistaVotazioni();
   if (f === 'votazioni_chiuse') return `<div class="card" style="text-align:center;padding:30px"><div class="f" style="font-size:26px">Votazioni chiuse</div><p class="mute">I risultati sono segreti fino alla premiazione.</p></div>`;
-  if (f === 'premiazione') return `${cardSelfie()}<div class="card" style="text-align:center;padding:44px 18px">${ICONE.luna}<div class="f" style="font-size:36px;color:var(--acc)">Occhi sulla TV!</div><p class="mute">La premiazione è iniziata.</p>${luci()}</div>${bottoneGalleria()}`;
-  if (f === 'fine') return vistaFine() + bottoneGalleria();
+  if (f === 'premiazione') return `${cardSelfie()}<div class="card" style="text-align:center;padding:44px 18px">${ICONE.luna}<div class="f" style="font-size:36px;color:var(--acc)">Occhi sulla TV!</div><p class="mute">La premiazione è iniziata.</p>${luci()}</div>${cardRicordi()}`;
+  if (f === 'fine') return vistaFine() + cardRicordi();
   return '';
 }
 function vistaPronostici() {
@@ -1082,12 +1251,12 @@ async function fotoAdmin(key, file) {
 }
 async function aggiornaAvanzamento(ridisegna) {
   try { S.adm.avz = await q(sb.rpc('avanzamento')); } catch (e) { console.warn(e); }
-  if (ridisegna && S.tab === 'admin' && !(document.activeElement && document.activeElement.tagName === 'INPUT')) render();
+  if (ridisegna && inRegia() && !(document.activeElement && document.activeElement.tagName === 'INPUT')) render();
 }
 function avviaPolling() {
   if (S.adm.poll) return;
   S.adm.poll = setInterval(() => {
-    if (S.tab === 'admin' && document.visibilityState === 'visible') aggiornaAvanzamento(true);
+    if (inRegia() && document.visibilityState === 'visible') aggiornaAvanzamento(true);
   }, 5000);
 }
 const membriDi = famId => S.adm.persone.filter(p => p.famiglia_id === famId).sort((a, b) => (a.tipo === b.tipo ? 0 : a.tipo === 'adulto' ? -1 : 1));
@@ -1106,6 +1275,58 @@ function vistaAdmin() {
   if (A.sez === 'impost') b = adminImpostazioni();
   if (A.sez === 'show') b = vistaShow();
   return `<div class="seg">${sez}</div>${b}`;
+}
+// ---------------------------------------------------------------- cruscotto: bottoni grandi per guidare la serata
+function vistaCruscotto() {
+  const A = S.adm;
+  if (!A.caricato) return `<div class="center"><div class="spinner"></div></div>`;
+  const tv = S.serata.tv || {}, fase = S.serata.fase, z = A.avz || {};
+  const iF = FASI_ORDINE.indexOf(fase), inPremi = ['premiazione', 'fine'].includes(fase) && tv.steps && !tv.prima;
+  const passo = tv.steps && tv.steps[tv.i];
+  const qui = (k, c) => passo && passo.k === k && (c == null || String(passo.c) === String(c));
+  const ha = k => tv.steps && tv.steps.some(x => x.k === k);
+  const bott = (testo, sotto, att, attivo, extra = '') => `<button class="cru ${attivo ? 'on' : ''}" ${att}${extra}><b>${testo}</b>${sotto ? `<span>${sotto}</span>` : ''}</button>`;
+  const fasi = FASI_ORDINE.map((k, j) => bott(`${j + 1}. ${esc(FASI[k])}`, j === iF ? 'adesso' : (j < iF ? 'fatta' : ''), j === iF ? 'disabled' : `data-a="adfase" data-v="${k}"`, j === iF)).join('');
+  // prima parte
+  let prima;
+  if (tv.prima) {
+    prima = `<div class="crugrid">
+      ${bott('🎬 Apertura', '', 'data-a="adsalta" data-v="intro"', qui('intro'))}
+      ${bott('🎡 Pegni', S.adm.persone.some(p => p.presente && p.senza_pigiama) ? 'chi è senza pigiama' : 'tutti in pigiama', `data-a="adsalta" data-v="${ha('pegniIntro') ? 'pegniIntro' : 'pegno'}"`, qui('pegniIntro') || qui('pegno'))}
+      ${ha('nopegni') ? bott('🎯 Ruota dei nomi', 'un pegno a sorpresa', 'data-a="adsalta" data-v="nopegni"', qui('nopegni')) : ''}
+      ${ha('bimbiIntro') ? bott('🧸 Premiazione bimbi', '', 'data-a="adsalta" data-v="bimbiIntro"', qui('bimbiIntro') || qui('bimbo') || qui('bimbiFine')) : ''}
+      </div>
+      <button class="btn full" data-a="adprimafine" style="background:var(--ok);margin-top:10px">Fine pegni e bimbi · la TV torna alla serata</button>`;
+  } else if (inPremi) {
+    prima = `<p class="small mute">${tv.primaFatta ? 'Fatta ✓ · la premiazione è partita dai premi.' : 'Fa parte della premiazione in corso.'}</p>`;
+  } else {
+    prima = `${tv.primaFatta ? '<p class="small" style="color:var(--ok);font-weight:800">Fatta ✓ · alla premiazione si parte dai premi</p>' : ''}
+      <button class="cru big" data-a="adprima"><b>▶ ${tv.primaFatta ? 'Rifai pegni e bimbi' : 'Avvia pegni e bimbi'}</b><span>Anche con le votazioni aperte: i telefoni continuano a votare</span></button>`;
+  }
+  // seconda parte
+  let seconda;
+  if (inPremi) {
+    seconda = `<div class="crugrid">
+      ${A.cat.map(c => bott('🏆 ' + esc(c.nome), '', `data-a="adsalta" data-v="catTitle" data-c="${c.id}"`, ['catTitle', 'catFinal', 'catWin'].some(k => qui(k, c.id)))).join('')}
+      ${bott('👨‍👩‍👧 ' + esc(PREMIO_FAM), '', 'data-a="adsalta" data-v="famTitle"', qui('famTitle') || qui('famFinal') || qui('famWin'))}
+      ${bott('📊 Classifica', 'podio chiamato da te', 'data-a="adsalta" data-v="clAd"', qui('clAd'))}
+      ${bott('🎆 Buon anno!', 'auguri sulla TV', 'data-a="adsalta" data-v="fine"', qui('fine'))}
+      </div>`;
+  } else {
+    const pronta = fase === 'votazioni_chiuse';
+    seconda = `<p class="small mute">Voti confermati: <b>${z.voti_completi ?? '–'} / ${z.adulti_presenti ?? '–'}</b>. ${pronta ? 'Votazioni chiuse: puoi partire.' : 'Prima chiudi le votazioni.'}</p>
+      ${pronta ? `<button class="cru big" data-a="adfase" data-v="premiazione"><b>▶ Avvia i premi</b><span>${tv.primaFatta ? 'si parte dal primo premio' : 'con pegni e bimbi all\'inizio'}</span></button>`
+        : (fase === 'votazioni' ? `<button class="cru big" data-a="adfase" data-v="votazioni_chiuse"><b>🔒 Chiudi le votazioni</b><span>poi avvii i premi</span></button>` : '')}`;
+  }
+  const inOnda = (tv.prima || inPremi) && passo
+    ? `<div class="card col" style="border-color:var(--acc)"><div class="tiny mute" style="font-weight:800">ORA SULLA TV · ${tv.i + 1} DI ${tv.steps.length}</div><div class="f" style="font-size:24px">${esc(etichettaPasso(passo))}</div>
+        <div class="row"><button class="btn ghost" data-a="adindietro" ${tv.i === 0 ? 'disabled' : ''} style="min-width:96px">◀</button><button class="btn grow" data-a="adavanti" ${tv.i >= tv.steps.length - 1 || S.serata.spareggio_id ? 'disabled' : ''} style="font-size:20px">Avanti ▶</button></div>
+        <button class="chip" data-a="crushow" style="align-self:center">Comandi di questo momento (ruota, timer, carte…)</button></div>`
+    : `<div class="card"><div class="tiny mute" style="font-weight:800">ORA SULLA TV</div><div class="f" style="font-size:22px">${esc(FASI[fase])}</div></div>`;
+  return `${inOnda}
+    <div class="card col"><h3>Prima parte · pegni e bimbi</h3>${prima}</div>
+    <div class="card col"><h3>Seconda parte · premi</h3>${seconda}</div>
+    <div class="card col"><h3>Fasi della serata</h3><div class="crugrid">${fasi}</div></div>`;
 }
 function contatori() {
   const P = S.adm.persone;
@@ -1179,6 +1400,9 @@ function adminImpostazioni() {
   <div class="card"><h3>Carte "Indovina la canzone"</h3>${lista('canzone')}<div class="row" style="margin-top:8px"><input type="text" id="nuova-canzone" placeholder="Titolo della canzone"><button class="btn" data-a="adcartaadd" data-v="canzone">+</button></div></div>
   <div class="card"><h3>Karaoke</h3>${A.brani.map(b => `<div class="member"><span class="grow small"><b>${esc(b.titolo)}</b><br><span class="tiny mute">${esc(b.url)}</span></span><button class="chip" data-a="adbranodel" data-v="${b.id}" aria-label="Elimina">✕</button></div>`).join('') || '<p class="tiny mute">Nessun brano.</p>'}
     <div class="col" style="margin-top:8px"><input type="text" id="brano-titolo" placeholder="Titolo (es. Jingle Bells)"><input type="text" id="brano-url" placeholder="Nome del file video (facoltativo)"><span class="tiny mute">Il video va nella cartella karaoke del portatile della TV. Se il file si chiama come la canzone (es. "Bella ciao.mp4") puoi lasciare vuoto il secondo campo.</span><button class="btn ghost full" data-a="adbranoadd">+ Aggiungi brano</button></div></div>
+  <div class="card col"><h3>Foto e video della serata</h3><p class="small mute">Salva tutto (originali) in una cartella del computer. Va fatto dal computer, con Chrome o Edge.</p>
+    ${S.adm.scarico ? `<div class="small"><b>${esc(S.adm.scarico)}</b></div>` : ''}
+    <button class="btn ghost full" data-a="adscaricatutto">Salva tutto in una cartella</button></div>
   <div class="card col"><h3>Dopo la festa</h3><p class="small mute">Cancella definitivamente tutte le foto (visi, famiglie, bimbi).</p><button class="btn danger full" data-a="adcancellafoto">${S.adm.confermaFoto ? 'Tocca di nuovo per cancellare TUTTO' : 'Cancella tutte le foto'}</button></div>`;
 }
 function sheetAdmin(s) {
@@ -1259,6 +1483,10 @@ function costruisciPassi() {
   st.push({ k: 'famTitle' }, { k: 'famFinal' }, { k: 'famWin' }, { k: 'clAd' }, { k: 'fine' });
   return st;
 }
+// prima parte (pegni e bimbi): tutto quello che viene prima del primo premio
+const PRIMA_K = ['intro', 'pegniIntro', 'nopegni', 'pegno', 'bimbiIntro', 'bimbo', 'bimbiFine'];
+function passiPrima() { return costruisciPassi().filter(s => PRIMA_K.includes(s.k)).map(s => s.k === 'intro' ? { k: 'intro', prima: true } : s); }
+function inRegia() { return S.tab === 'admin' || S.tab === 'cruscotto'; }
 function candidatiNomi(tv) {
   const via = new Set(tv.estratti || []);
   return S.adm.persone.filter(p => p.tipo === 'adulto' && p.presente && !via.has(p.id));
@@ -1267,7 +1495,7 @@ function etichettaPasso(s) {
   const c = s.c ? (S.adm.cat.find(x => x.id === s.c) || {}).nome : '';
   const n = s.pid ? nomeVisto(personaDi(s.pid) || { nome: '?' }) : '';
   return {
-    intro: 'Apertura della premiazione', pegniIntro: 'I pegni', nopegni: s.altro ? 'Ruota dei nomi · un altro giro?' : 'Tutti in pigiama · ruota dei nomi', pegno: s.extra ? `Pegno estratto · ${n}` : `Pegno ${s.g} di 2 · ${n}`,
+    intro: s.prima ? 'Apertura · pegni e bimbi' : 'Apertura della premiazione', pegniIntro: 'I pegni', nopegni: s.altro ? 'Ruota dei nomi · un altro giro?' : 'Tutti in pigiama · ruota dei nomi', pegno: s.extra ? `Pegno estratto · ${n}` : `Pegno ${s.g} di 2 · ${n}`,
     bimbiIntro: 'Chiamata dei bimbi', bimbo: `Bimbo sul palco · ${n}`, bimbiFine: 'Tutti i bimbi insieme',
     catTitle: c, catFinal: `${c} · finalisti`, catWin: `${c} · vincitore`, famTitle: PREMIO_FAM, famFinal: PREMIO_FAM + ' · finaliste',
     famWin: PREMIO_FAM + ' · vincitrice', clAd: 'Classifica adulti', clFam: 'Classifica famiglie', fine: 'Buon anno!'
@@ -1299,8 +1527,8 @@ function vistaShow() {
     : '<p class="small mute">Nessun brano: aggiungi gli MP3 nella cartella "musica" e i loro nomi in config.js.</p>'}</div>`;
   const conto = `<div class="card col"><h3>Countdown di mezzanotte</h3><p class="small mute">Parte da solo sulla TV 60 secondi prima di mezzanotte, con l'ora ufficiale italiana (presa dal server, non dal portatile)${cd.rinvio ? `, spostato di ${cd.rinvio} min` : ''}, e interrompe qualsiasi schermata. Dopo "Buon anno!" la TV torna dov'era. "Prova ora" fa un conto alla rovescia di 10 secondi.</p>
     <div class="row"><button class="btn ghost grow" data-a="adcdora">Prova ora</button><button class="btn ghost grow" data-a="adcdrinvia">Rimanda 1 min</button></div>${cd.rinvio ? `<button class="chip" data-a="adcdazzera">Annulla il rinvio</button>` : ''}</div>`;
-  if (!['premiazione', 'fine'].includes(fase) || !tv.steps) {
-    return `<div class="card"><h3>Premiazione</h3><p class="small mute">I comandi compaiono quando passi alla fase "Premiazione" dalla scheda Fasi.</p></div>${tvBox}${conto}${musica}`;
+  if (!tv.prima && (!['premiazione', 'fine'].includes(fase) || !tv.steps)) {
+    return `<div class="card"><h3>Premiazione</h3><p class="small mute">${tv.primaFatta ? 'Pegni e bimbi sono già fatti: quando passi alla fase "Premiazione" si parte dai premi.' : 'Pegni e bimbi puoi avviarli quando vuoi dal Cruscotto, anche durante le votazioni. Il resto parte con la fase "Premiazione".'}</p></div>${tvBox}${conto}${musica}`;
   }
   const s = tv.steps[tv.i], tot = tv.steps.length;
   let extra = '';
@@ -1360,9 +1588,10 @@ function vistaShow() {
         <div class="row"><button class="btn ghost grow" data-a="adallunga">+15 secondi</button><button class="btn grow" data-a="adchiudisp">Chiudi spareggio</button></div></div>`;
     else if (A.pareggio && A.pareggio.cat === s.c) extra = `<div class="card col" style="margin-top:12px;border-color:var(--pink)"><b>Pareggio!</b><p class="small mute">Fai sfilare i candidati, poi avvia lo spareggio: compare da solo sui telefoni.</p><button class="btn full" data-a="adspareggio">Avvia spareggio (30 s)</button></div>`;
   }
-  return `<div class="card col"><div class="tiny mute" style="font-weight:800">PASSO ${tv.i + 1} DI ${tot}</div><div class="f" style="font-size:24px">${esc(etichettaPasso(s))}</div>
+  const finePrima = tv.prima && tv.i >= tot - 1 ? `<button class="btn full" data-a="adprimafine" style="margin-top:12px;background:var(--ok)">Fine pegni e bimbi · la TV torna a ${esc(FASI[fase] || '')}</button>` : '';
+  return `<div class="card col">${tv.prima ? '<span class="tag" style="align-self:flex-start;background:var(--pink);color:#2A1630">Prima parte · pegni e bimbi</span>' : ''}<div class="tiny mute" style="font-weight:800">PASSO ${tv.i + 1} DI ${tot}</div><div class="f" style="font-size:24px">${esc(etichettaPasso(s))}</div>
       ${tv.steps[tv.i + 1] ? `<div class="tiny mute">Dopo: ${esc(etichettaPasso(tv.steps[tv.i + 1]))}</div>` : ''}
-      <div class="row"><button class="btn ghost" data-a="adindietro" ${tv.i === 0 ? 'disabled' : ''}>Indietro</button><button class="btn grow" data-a="adavanti" ${tv.i >= tot - 1 || S.serata.spareggio_id ? 'disabled' : ''}>Avanti</button></div>${extra}</div>
+      <div class="row"><button class="btn ghost" data-a="adindietro" ${tv.i === 0 ? 'disabled' : ''}>Indietro</button><button class="btn grow" data-a="adavanti" ${tv.i >= tot - 1 || S.serata.spareggio_id ? 'disabled' : ''}>Avanti</button></div>${finePrima}${extra}</div>
     ${conto}${musica}${tvBox}`;
 }
 function scegliPegno(tv, s) {
@@ -1379,13 +1608,40 @@ async function azioneShow(a, v, el) {
   const tv = S.serata.tv || {}, A = S.adm;
   const s = tv.steps && tv.steps[tv.i];
   switch (a) {
+    case 'adprima': {
+      // pegni e bimbi subito, anche se le votazioni non sono finite
+      await caricaAdmin();
+      const passi = passiPrima();
+      const ripresa = !!tv.primaFatta;
+      await aggiornaTv({ steps: passi, i: 0, prima: true, draws: tv.draws || {}, estratti: tv.estratti || [], spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null, nomi: null, selfie: null, podio: 0 });
+      A.carta = null; toast(ripresa ? 'Pegni e bimbi di nuovo sulla TV' : 'Pegni e bimbi sulla TV!');
+      return true;
+    }
+    case 'adprimafine': {
+      await aggiornaTv({ prima: false, primaFatta: true, steps: null, i: 0, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null, nomi: null, selfie: null });
+      A.carta = null; toast('Fatto! La TV torna alla serata');
+      return true;
+    }
+    case 'adsalta': {
+      // dal cruscotto: salta direttamente a un punto dello show
+      const i = tv.steps ? tv.steps.findIndex(x => x.k === v && (!el.dataset.c || String(x.c) === el.dataset.c)) : -1;
+      if (i < 0) { toast('Questo momento non c\'è in scaletta'); return true; }
+      A.carta = null; A.pareggio = null;
+      const altri = {};
+      if (tv.steps[i].k === 'fine') altri.fase = 'fine'; else if (S.serata.fase === 'fine') altri.fase = 'premiazione';
+      await aggiornaTv({ i, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null, nomi: null, selfie: null, podio: 0 }, altri);
+      await controllaPareggio();
+      return true;
+    }
     case 'adavanti': case 'adindietro': {
       const i = tv.i + (a === 'adavanti' ? 1 : -1);
       if (i < 0 || i >= tv.steps.length) return true;
       A.carta = null; A.pareggio = null;
       const altri = {};
-      if (tv.steps[i].k === 'fine') altri.fase = 'fine';
-      else if (S.serata.fase === 'fine') altri.fase = 'premiazione';
+      if (!tv.prima) {
+        if (tv.steps[i].k === 'fine') altri.fase = 'fine';
+        else if (S.serata.fase === 'fine') altri.fase = 'premiazione';
+      }
       await aggiornaTv({ i, spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null, nomi: null, selfie: null, podio: 0 }, altri);
       await controllaPareggio();
       return true;
@@ -1465,6 +1721,7 @@ async function azioneAdmin(a, v, el) {
   const A = S.adm, s = S.sheet;
   const rs = await azioneShow(a, v, el); if (rs) return rs;
   switch (a) {
+    case 'crushow': S.tab = 'admin'; A.sez = 'show'; await controllaPareggio(); window.scrollTo(0, 0); return true;
     case 'adsez': A.sez = v; A.confermaFoto = false; if (v === 'fasi') aggiornaAvanzamento(true); if (v === 'show') await controllaPareggio(); return true;
     case 'adpres': { const p = personaDi(v); await aggiornaPersona(v, p.presente ? { presente: false, senza_pigiama: false } : { presente: true }); return true; }
     case 'adsenza': { const p = personaDi(v); await aggiornaPersona(v, p.senza_pigiama ? { senza_pigiama: false } : { senza_pigiama: true, presente: true }); return true; }
@@ -1473,7 +1730,7 @@ async function azioneAdmin(a, v, el) {
     case 'adconfermafase': {
       s.busy = true; render();
       try {
-        if (s.fase === 'premiazione') {
+        if (s.fase === 'premiazione' && !(S.serata.tv || {}).primaFatta) {
           await aggiornaAvanzamento(false);
           const m = (A.avz && A.avz.bimbi_senza_foto) || [];
           if (m.length) throw new Error('Mancano le foto di: ' + m.map(k => k.nome).join(', '));
@@ -1482,7 +1739,9 @@ async function azioneAdmin(a, v, el) {
         if (s.fase === 'premiazione') {
           await caricaAdmin();
           const vecchio = S.serata.tv || {};
-          campi.tv = { musica: vecchio.musica, countdown: vecchio.countdown, steps: costruisciPassi(), i: 0, draws: {}, spin: null, timer: null, card: null, karaoke: null, estratti: [], nomi: null };
+          const passi = costruisciPassi(), primo = passi.findIndex(x => x.k === 'catTitle');
+          const salta = vecchio.primaFatta && primo > 0;
+          campi.tv = { musica: vecchio.musica, countdown: vecchio.countdown, steps: passi, i: salta ? primo : 0, draws: salta ? (vecchio.draws || {}) : {}, spin: null, timer: null, card: null, karaoke: null, estratti: salta ? (vecchio.estratti || []) : [], nomi: null, primaFatta: !!vecchio.primaFatta, prima: false };
         }
         if (s.fase === 'attesa' && S.serata.iscrizioni_aperte && s.chiudi) campi.iscrizioni_aperte = false;
         await q(sb.from('serata').update(campi).eq('id', 1));
@@ -1589,6 +1848,23 @@ async function azioneAdmin(a, v, el) {
       catch (e) { toast(erroreLeggibile(e)); }
       return 'fatto';
     }
+    case 'adscaricatutto': {
+      if (!window.showDirectoryPicker) { toast('Apri la Regia dal computer con Chrome o Edge per salvare tutto in una cartella'); return 'fatto'; }
+      let dir; try { dir = await window.showDirectoryPicker({ mode: 'readwrite' }); } catch (e) { return 'fatto'; }
+      const el = await caricaGalleria(), A = S.adm; let n = 0, ko = 0;
+      for (const x of el) {
+        A.scarico = `Salvataggio ${n + ko + 1} di ${el.length}…`; render();
+        try {
+          const u = await urlPieno(x), r = await fetch(u); if (!r.ok) throw new Error(r.status);
+          const p = A.persone.find(y => y.id === x.autore_id), chi = p ? (p.nome + (p.cognome ? '-' + p.cognome : '')).replace(/[^\w-]+/g, '') : 'ospite';
+          const nome = `${(x.quando || '').slice(0, 19).replace(/[T:]/g, '-')}_${chi}_${x.id.slice(0, 6)}.${nomeFile(x).split('.').pop()}`;
+          const fh = await dir.getFileHandle(nome, { create: true }), ws = await fh.createWritable();
+          await r.body.pipeTo(ws); n++;
+        } catch (e) { ko++; console.warn('salva', e); }
+      }
+      A.scarico = `Fatto: ${n} file salvati${ko ? `, ${ko} non riusciti (riprova: quelli già salvati vengono sovrascritti)` : ''}.`;
+      return true;
+    }
     case 'adfamedit': { const f = famDi(v); S.sheet = { tipo: 'adfam', id: f.id, cognome: f.cognome, nickname: f.nickname, err: '' }; return true; }
     case 'adnewfam': S.sheet = { tipo: 'adfam', id: null, cognome: '', nickname: '', err: '' }; return true;
     case 'adsalvafam': {
@@ -1678,6 +1954,7 @@ document.addEventListener('change', async e => {
   const file = t.files[0];
   if (tipo === 'visogal') { t.value = ''; await prendiViso(t.dataset.dest, { file }); render(); return; }
   if (tipo === 'adfoto') { t.value = ''; S.sheet.fotoNuova = true; try { await fotoAdmin(t.dataset.v, file); } catch (err) { toast(erroreLeggibile(err)); } S.sheet && (S.sheet.fotoNuova = false); render(); return; }
+  if (tipo === 'ricordo') { const fs = [...t.files]; t.value = ''; aggiungiCoda(fs); return; }
   if (tipo === 'selfie') { t.value = ''; toast('Invio del selfie…'); try { await inviaSelfie(file); toast('Il tuo selfie è sulla TV!'); } catch (err) { toast(erroreLeggibile(err)); } return; }
   try {
     if (tipo === 'wizfoto') {
@@ -1724,7 +2001,7 @@ document.addEventListener('click', async e => {
       case 'esci': return esci();
       case 'tab':
         S.tab = v; S.sheet = null; window.scrollTo(0, 0);
-        if (v === 'admin') { render(); await caricaAdmin(); avviaPolling(); }
+        if (v === 'admin' || v === 'cruscotto') { render(); await caricaAdmin(); avviaPolling(); if (v === 'cruscotto') await controllaPareggio(); }
         break;
 
       case 'wavanti': return wizAvanti();
@@ -1768,9 +2045,21 @@ document.addEventListener('click', async e => {
         try { const righe = await caricaGalleria(); if (S.sheet && S.sheet.tipo === 'galleria') S.sheet.righe = righe; } catch (err) { toast(erroreLeggibile(err)); S.sheet = null; }
         break;
       }
-      case 'galapri': if (S.sheet) { S.sheet.apri = v; preparaSelfie(v).catch(() => {}); } break;
+      case 'galapri': {
+        const x = S.sheet && (S.sheet.righe || []).find(y => y.k === v); if (!x) break;
+        S.sheet.apri = v; S.sheet.conferma = null;
+        try { await urlPieno(x); } catch (err) { /* resta l'anteprima */ }
+        if (x.tipo === 'foto') preparaFile(x).catch(() => {});
+        break;
+      }
       case 'galindietro': if (S.sheet) S.sheet.apri = null; break;
-      case 'galscarica': try { await scaricaSelfie(v); } catch (err) { toast(erroreLeggibile(err)); } break;
+      case 'galscarica': { const x = (S.galleria || []).find(y => y.k === v); if (x) try { await scaricaFile(x); } catch (err) { toast(erroreLeggibile(err)); } break; }
+      case 'galelimina': {
+        const x = (S.galleria || []).find(y => y.k === v); if (!x || !S.sheet) break;
+        if (S.sheet.conferma !== v) { S.sheet.conferma = v; break; }
+        try { await eliminaRicordo(x); S.sheet.righe = S.galleria; S.sheet.apri = null; toast('Eliminato'); } catch (err) { toast(erroreLeggibile(err)); }
+        break;
+      }
       case 'visocam': await prendiViso(v, { modo: 'camera' }); break;
       case 'kedit': {
         const k = S.members.find(m => m.id === v);
@@ -1828,7 +2117,7 @@ document.addEventListener('click', async e => {
 
 // Quando l'app torna in primo piano, aggiorna i dati (es. il partner ha aggiunto i figli)
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && S.screen === 'main' && S.tab === 'admin') { caricaAdmin().then(render).catch(() => {}); return; }
+  if (document.visibilityState === 'visible' && S.screen === 'main' && inRegia()) { caricaAdmin().then(render).catch(() => {}); return; }
   if (document.visibilityState === 'visible' && S.screen === 'main') {
     Promise.all([
       caricaFamiglia(),

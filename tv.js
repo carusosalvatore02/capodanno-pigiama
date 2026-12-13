@@ -161,7 +161,7 @@ function musicaVol() { const m = (T.serata && T.serata.tv && T.serata.tv.musica)
 function gruppoMusica() {
   const f = T.serata.fase;
   if (T.festa || f === 'fine') return 'festa';
-  if (f === 'premiazione') {
+  if (f === 'premiazione' || inPrima()) {
     const s = passoCorrente(), k = s && s.k;
     if (['catTitle', 'catFinal', 'catWin'].includes(k)) return 'premiazione';    // i 4 premi: suspense
     if (k === 'pegno' && eAmore(pegnoCorrente(s, T.serata.tv || {}))) return 'amore';  // dichiarazione d'amore
@@ -367,6 +367,8 @@ function candidatiCheScorrono() {
   const blocco = g.map(p => `<div style="display:flex;flex-direction:column;align-items:center;gap:8px;width:120px">${av(p, 96)}<div style="font-weight:800;font-size:19px">${esc(nome(p))}</div></div>`).join('');
   return `<div style="width:100%;overflow:hidden;margin-top:40px"><div class="scorri" style="width:max-content">${blocco}${blocco}</div></div>`;
 }
+// prima parte (pegni e bimbi) avviata dalla regia prima della premiazione, anche a votazioni aperte
+function inPrima() { const tv = T.serata.tv || {}; return !!(tv.prima && tv.steps); }
 function passoCorrente() { const tv = T.serata.tv || {}; return tv.steps && tv.steps[tv.i || 0]; }
 function vistaPremiazione() {
   const s = passoCorrente(), tv = T.serata.tv || {}, R = T.ris;
@@ -374,7 +376,9 @@ function vistaPremiazione() {
   const cat = s.c ? (T.cat.find(c => c.id === s.c) || {}) : null;
   const rc = s.c && R ? R.premi.find(x => x.categoria_id === s.c) : null;
   switch (s.k) {
-    case 'intro': return `<div class="c"><div class="s in">E ora…</div><div class="t in2 acc" style="font-size:124px">La premiazione!</div></div>${luci()}`;
+    case 'intro': return s.prima
+      ? `<div class="c"><div class="s in">E ora… che lo spettacolo abbia inizio!</div><div class="t in2 acc" style="font-size:112px">Pegni e bimbi!</div></div>${luci()}`
+      : `<div class="c"><div class="s in">E ora…</div><div class="t in2 acc" style="font-size:124px">La premiazione!</div></div>${luci()}`;
     case 'pegniIntro': return `<div class="c"><div class="t in">I pegni</div><div class="s in2" style="margin-top:20px">Chi è arrivato senza pigiama… paga!</div></div>`;
     case 'nopegni': return vistaNomi(s, tv);
     case 'pegno': return vistaPegno(s, tv);
@@ -845,6 +849,7 @@ function giraNomi(nm) {
 }
 function scena() {
   const f = T.serata.fase, z = T.avz || {};
+  if (inPrima()) return vistaPremiazione();
   if (f === 'iscrizioni' || f === 'attesa') return vistaAccoglienza();
   if (f === 'pronostici') return vistaProgressi('Fate i vostri<br><span class="acc">pronostici!</span>', z.pronostici_completi || 0, z.adulti_presenti || 0, 'Pronostici fatti');
   if (f === 'votazioni') return vistaProgressi('Votazioni <span class="acc">aperte!</span>', z.voti_completi || 0, z.adulti_presenti || 0, 'Voti confermati');
@@ -891,7 +896,7 @@ function scenaOmini() {
   let chiave = f, lista = [];
   T.terra = 656;                               // sopra la fascia con le lucine
   const sorteggio = (arr, n) => [...arr].sort(() => Math.random() - .5).slice(0, n);
-  if (['iscrizioni', 'attesa', 'pronostici', 'votazioni', 'votazioni_chiuse'].includes(f)) {
+  if (['iscrizioni', 'attesa', 'pronostici', 'votazioni', 'votazioni_chiuse'].includes(f) && !inPrima()) {
     const base = presenti.length ? presenti : conFaccia;
     chiave += '|' + base.map(p => p.id).join(',');
     lista = sorteggio(base, 7).map(p => ({ id: p.id, fa: 'passeggia', scala: .42 }));
@@ -980,6 +985,9 @@ async function suCambioSerata(nuova) {
     await caricaRisultati(); await caricaSpareggio(); await aggiornaAvanzamento();
     const s = passoCorrente();
     if (!cambiataFase && prima.spareggio_id && !nuova.spareggio_id && s && s.k === 'catWin') rivela();
+  }
+  if (tvN.prima && !tvP.prima && !cambiataFase) {   // parte pegni e bimbi: presenze e foto aggiornate
+    T.persone = await q(sb.from('persone').select('*').order('creata_il')); await preparaUrl([...T.persone.map(p => p.foto_path), ...T.persone.map(p => p.viso_path)]);
   }
   const passoP = tvP.steps ? tvP.i : -1, passoN = tvN.steps ? tvN.i : -1;
   const cambioPasso = passoP !== passoN || JSON.stringify(tvP.steps) !== JSON.stringify(tvN.steps);
@@ -1191,5 +1199,7 @@ async function avvia() {
   disegna();
   schermataAvvio();
 }
+// per le polaroid delle foto della serata (polaroid.js): solo lettura
+window.TVPIGIAMA = { sb, q, esc, T };
 avvia();
 })();
