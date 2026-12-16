@@ -138,7 +138,7 @@ async function caricaGalleria() {
     q(sb.from('selfie').select('*').order('creata_il', { ascending: false })).catch(() => [])
   ]);
   const el = [
-    ...ric.map(r => ({ k: 'r' + r.id, id: r.id, b: 'ricordi', tipo: r.tipo, path: r.path, anteprima: r.anteprima || (r.tipo === 'foto' ? r.path : null), autore_id: r.autore_id, bytes: r.bytes, mime: r.mime, quando: r.creata_il })),
+    ...ric.map(r => ({ k: 'r' + r.id, id: r.id, b: 'ricordi', tipo: r.tipo, path: r.path, vista: r.vista || null, anteprima: r.anteprima || r.vista || (r.tipo === 'foto' ? r.path : null), autore_id: r.autore_id, bytes: r.bytes, mime: r.mime, quando: r.creata_il })),
     ...sel.map(r => ({ k: 's' + r.id, id: r.id, b: 'selfie', tipo: 'foto', path: r.path, anteprima: r.path, autore_id: r.autore_id, quando: r.creata_il }))
   ].sort((x, y) => (y.quando || '').localeCompare(x.quando || ''));
   await Promise.all([firma('ricordi', el.filter(x => x.b === 'ricordi').map(x => x.anteprima)), firma('selfie', el.filter(x => x.b === 'selfie').map(x => x.path))]);
@@ -154,7 +154,7 @@ async function preparaFile(x) {
   const u = await urlPieno(x); if (u) S.galBlob[x.k] = await (await fetch(u)).blob();
 }
 function nomeFile(x) {
-  const est = x.tipo === 'video' ? ((x.path.match(/\.(\w+)$/) || [])[1] || 'mp4') : 'jpg';
+  const est = (x.path.match(/\.(\w+)$/) || [])[1] || (x.tipo === 'video' ? 'mp4' : 'jpg');
   return `capodanno-in-pigiama-${(x.quando || '').slice(11, 19).replace(/:/g, '') || x.id.slice(0, 6)}.${est}`;
 }
 async function scaricaFile(x) {
@@ -173,7 +173,7 @@ async function scaricaFile(x) {
 }
 async function eliminaRicordo(x) {
   await q(sb.from('ricordi').delete().eq('id', x.id));
-  try { await sb.storage.from('ricordi').remove([...new Set([x.path, x.anteprima].filter(Boolean))]); } catch (e) { /* non bloccante */ }
+  try { await sb.storage.from('ricordi').remove([...new Set([x.path, x.anteprima, x.vista].filter(Boolean))]); } catch (e) { /* non bloccante */ }
   S.galleria = (S.galleria || []).filter(y => y.k !== x.k);
 }
 
@@ -229,7 +229,7 @@ async function caricaGrande(bucket, path, file, tipo, avanzamento) {
 async function caricaRicordo(file) {
   const video = /^video\//.test(file.type) || /\.(mov|mp4|m4v|webm|3gp)$/i.test(file.name || '');
   const id = uuid(), cartella = `${S.me.famiglia_id}/${S.me.id}`;
-  let path, anteprima = null, tipo, blob = file;
+  let path, anteprima = null, vista = null, tipo, blob = file;
   const prog = f => { S.up.perc = f; disegnaCaricamento(); };
   if (video) {
     const est = ((file.name || '').match(/\.(\w+)$/) || [])[1] || (file.type.split('/')[1] || 'mp4').replace('quicktime', 'mov');
@@ -237,13 +237,16 @@ async function caricaRicordo(file) {
     const mini = await miniaturaVideo(file);
     if (mini) { anteprima = `${cartella}/${id}-mini.jpg`; await q(sb.storage.from('ricordi').upload(anteprima, mini, { contentType: 'image/jpeg' })); }
   } else {
-    blob = await riduci(file, 2400); tipo = blob.type || 'image/jpeg';
-    path = `${cartella}/${id}.jpg`;
+    // l'originale resta intatto (per scaricarlo); per guardarla in app e sulla TV bastano due copie leggere
+    const est = (((file.name || '').match(/\.(\w+)$/) || [])[1] || (file.type.split('/')[1] || 'jpg')).toLowerCase().replace('jpeg', 'jpg');
+    tipo = file.type || 'image/jpeg'; path = `${cartella}/${id}.${est}`;
+    const media = await riduci(file, 1600).catch(() => null);
+    if (media && media !== file) { vista = `${cartella}/${id}-vista.jpg`; await q(sb.storage.from('ricordi').upload(vista, media, { contentType: 'image/jpeg' })); }
     const mini = await riduci(file, 600).catch(() => null);
     if (mini && mini !== file) { anteprima = `${cartella}/${id}-mini.jpg`; await q(sb.storage.from('ricordi').upload(anteprima, mini, { contentType: 'image/jpeg' })); }
   }
   await caricaGrande('ricordi', path, blob, tipo, prog);
-  await q(sb.from('ricordi').insert({ id, autore_id: S.me.id, tipo: video ? 'video' : 'foto', path, anteprima, mime: tipo, bytes: blob.size }));
+  await q(sb.from('ricordi').insert({ id, autore_id: S.me.id, tipo: video ? 'video' : 'foto', path, anteprima, vista, mime: tipo, bytes: blob.size }));
 }
 async function aggiungiCoda(files) {
   const U = S.up;
@@ -878,7 +881,7 @@ function vistaGalleria(s) {
   const x = s.apri && s.righe.find(y => y.k === s.apri);
   if (x) {
     const mio = x.b === 'ricordi' && (x.autore_id === S.me.id || S.me.is_admin), a = (S.g && S.g.tutti || []).find(p => p.id === x.autore_id) || (S.adm && S.adm.persone || []).find(p => p.id === x.autore_id);
-    const u = S.galUrl[chiaveFile(x.b, x.path)];
+    const u = S.galUrl[chiaveFile(x.b, x.vista || x.path)];
     return `${tit}${a ? `<p class="small mute">di ${esc(nomeVisto(a))}</p>` : ''}
       ${x.tipo === 'video' ? `<video src="${esc(u || '')}" poster="${esc(urlAnteprima(x) || '')}" controls playsinline preload="metadata" style="width:100%;max-height:60vh;border-radius:16px;background:#000"></video>`
         : `<img src="${esc(u || urlAnteprima(x) || '')}" alt="" style="width:100%;border-radius:16px">`}
@@ -2048,7 +2051,7 @@ document.addEventListener('click', async e => {
       case 'galapri': {
         const x = S.sheet && (S.sheet.righe || []).find(y => y.k === v); if (!x) break;
         S.sheet.apri = v; S.sheet.conferma = null;
-        try { await urlPieno(x); } catch (err) { /* resta l'anteprima */ }
+        try { if (x.vista) await firma(x.b, [x.vista]); else await urlPieno(x); } catch (err) { /* resta l'anteprima */ }
         if (x.tipo === 'foto') preparaFile(x).catch(() => {});
         break;
       }
