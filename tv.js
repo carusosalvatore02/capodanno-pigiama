@@ -1226,7 +1226,8 @@ async function avvia() {
   setInterval(async () => {
     const f = T.serata.fase;
     await aggiornaAvanzamento();
-    if (['iscrizioni', 'attesa'].includes(f)) { try { T.persone = await q(sb.from('persone').select('*').order('creata_il')); } catch (e) { /* niente */ } }
+    // presenze e pigiami sempre aggiornati prima della premiazione (anche se segni un arrivo durante le votazioni)
+    if (['iscrizioni', 'attesa', 'pronostici', 'votazioni', 'votazioni_chiuse'].includes(f)) { try { const nuove = await q(sb.from('persone').select('*').order('creata_il')); const prima = new Set(T.persone.map(p => p.foto_path || p.viso_path)); T.persone = nuove; const mancano = nuove.flatMap(p => [p.foto_path, p.viso_path]).filter(x => x && !prima.has(x)); if (mancano.length) await preparaUrl(mancano); } catch (e) { /* niente */ } }
     if (!T.girando && ['iscrizioni', 'attesa', 'pronostici', 'votazioni'].includes(f)) disegna();
   }, 4000);
   setInterval(() => {
