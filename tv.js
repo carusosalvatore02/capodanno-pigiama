@@ -291,7 +291,8 @@ function musicaSpotify(gruppo, cfg) {
   SP.inCorso = uri;
   // sempre dal primo brano della playlist, in ordine
   const suona = () => (SP.shuffleSpento ? Promise.resolve() : spApi('PUT', '/me/player/shuffle?state=false&device_id=' + SP.device).then(() => { SP.shuffleSpento = true; }).catch(e => { if (e.limite) throw e; }))
-    .then(() => spApi('PUT', '/me/player/play?device_id=' + SP.device, { context_uri: uri, offset: { position: 0 }, position_ms: 0 }));
+    .then(() => spApi('PUT', '/me/player/play?device_id=' + SP.device, { context_uri: uri, offset: { position: 0 }, position_ms: 0 }))
+    .then(() => SP.ripeti ? null : spApi('PUT', '/me/player/repeat?state=context&device_id=' + SP.device).then(() => { SP.ripeti = true; }).catch(() => {}));
   suona().catch(e => { if (e.limite) throw e; return new Promise(r => setTimeout(r, 1500)).then(suona); })
     .then(() => {
       SP.contesto = uri; SP.ignoraFino = Date.now() + 6000;
@@ -307,6 +308,23 @@ function musicaSpotify(gruppo, cfg) {
     .finally(() => { if (SP.inCorso === uri) SP.inCorso = null; });
 }
 
+// la musica non deve fermarsi da sola: se si è fermata (fine playlist, Spotify aperto su un altro
+// dispositivo, connessione caduta) riparte; non tocca niente se l'hai spenta tu o se c'è un video
+async function controllaMusica() {
+  const cfg = (T.serata && T.serata.tv && T.serata.tv.musica) || {};
+  if (!T.avviato || T.video || cfg.on === false) return;
+  try {
+    if (spotifyAttivo() && spPlaylist(gruppoMusica())) {
+      if (SP.inCorso) return;
+      const st = await SP.player.getCurrentState();
+      if (!st) { T.musicaGruppo = null; SP.contesto = null; aggiornaMusica(); }
+      else if (st.paused) { if (idDi(st.context && st.context.uri) === idDi(spPlaylist(gruppoMusica()))) SP.player.resume(); else { SP.contesto = null; aggiornaMusica(); } }
+      return;
+    }
+    const el = $('musica');
+    if (el.paused && listaMusica(gruppoMusica()).length) aggiornaMusica();
+  } catch (e) { console.warn('musica', e); }
+}
 function aggiornaMusica() {
   const el = $('musica'), cfg = (T.serata.tv && T.serata.tv.musica) || {}, liste = C.MUSICA || {};
   if (!T.avviato) return;
@@ -410,17 +428,19 @@ function vistaPremiazione() {
     }
     case 'clAd': {
       if (!R) return attesaRisultati();
-      const righe = R.adulti.slice(0, 12), vis = T.podioVisibile || 0, se = T.serata;
+      // tutti gli adulti; con tanti invitati la tabella si stringe per stare nello schermo
+      const righe = R.adulti.slice(0, 18), vis = T.podioVisibile || 0, se = T.serata;
+      const stretta = righe.length > 13 ? ' stretta2' : righe.length > 9 ? ' stretta' : '', avs = stretta ? (righe.length > 13 ? 26 : 32) : 40;
       const segno = v => v == null ? '–' : (v > 0 ? '+' : '') + v;
       const medaglia = ['#FFC857', '#D9DEEA', '#E0A06A'];
-      return `<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px 40px 76px">
-        <div class="t in" style="font-size:54px">Classifica <span class="acc">finale</span></div>
-        <div class="s in" style="font-size:18px;margin:6px 0 12px">Pigiama = stelle ricevute · Pronostici = +${se.punti_pronostico} per ogni pronostico giusto · Jolly = +${se.punti_jolly_vinto} se vinci, ${se.punti_jolly_perso} se perdi</div>
-        <table class="cl clfin"><tr><th>Pos.</th><th>Nome</th><th class="n">Pigiama</th><th class="n">Pronostici</th><th class="n">Jolly</th><th class="n">Totale</th></tr>
+      return `<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:${stretta ? '12px 40px 64px' : '22px 40px 76px'}">
+        <div class="t in" style="font-size:${stretta ? 44 : 54}px;line-height:1.1">Classifica <span class="acc">finale</span></div>
+        <div class="s in" style="font-size:${stretta ? 15 : 18}px;margin:${stretta ? '2px 0 8px' : '6px 0 12px'}">Pigiama = stelle ricevute · Pronostici = +${se.punti_pronostico} per ogni pronostico giusto · Jolly = +${se.punti_jolly_vinto} se vinci, ${se.punti_jolly_perso} se perdi</div>
+        <table class="cl clfin${stretta}"><tr><th>Pos.</th><th>Nome</th><th class="n">Pigiama</th><th class="n">Pronostici</th><th class="n">Jolly</th><th class="n">Totale</th></tr>
         ${righe.map((a, k) => {
           const pos = k + 1, podio = pos <= 3, vede = !podio || vis >= 4 - pos, p = pers(a.persona_id), col = podio ? medaglia[k] : '';
           if (!vede) return `<tr class="nascosta" style="--m:${col}"><td><span class="pos">${pos}</span></td><td colspan="5" class="mist">? ? ?</td></tr>`;
-          return `<tr class="${podio ? 'podiorig' : ''}${podio && vis === 4 - pos ? ' appena' : ''}" style="--m:${col}"><td><span class="pos">${pos}</span></td><td><div class="row" style="gap:10px">${podio ? av(p, 40) : ''}<b>${esc(nomeCompleto(p))}</b></div></td><td class="n">${a.pigiama}</td><td class="n">${segno(a.pronostico)}</td><td class="n" style="color:${a.jolly > 0 ? 'var(--ok)' : a.jolly < 0 ? 'var(--bad)' : ''}">${segno(a.jolly)}</td><td class="n f tot">${a.totale}</td></tr>`;
+          return `<tr class="${podio ? 'podiorig' : ''}${podio && vis === 4 - pos ? ' appena' : ''}" style="--m:${col}"><td><span class="pos">${pos}</span></td><td><div class="row" style="gap:10px">${podio ? av(p, avs) : ''}<b>${esc(nomeCompleto(p))}</b></div></td><td class="n">${a.pigiama}</td><td class="n">${segno(a.pronostico)}</td><td class="n" style="color:${a.jolly > 0 ? 'var(--ok)' : a.jolly < 0 ? 'var(--bad)' : ''}">${segno(a.jolly)}</td><td class="n f tot">${a.totale}</td></tr>`;
         }).join('')}</table></div>`;
     }
     case 'clFam': {
@@ -839,13 +859,13 @@ function giraNomi(nm) {
   const seg = 360 / nm.lista.length, target = 360 - (idx * seg + seg / 2), cur = ((T.ruotaNomi % 360) + 360) % 360;
   let delta = target - cur; if (delta < 0) delta += 360;
   T.girandoNomi = false; disegna();
-  T.ruotaNomi += 360 * 5 + delta; T.girandoNomi = true;
+  T.ruotaNomi += 360 * 5 + delta; T.girandoNomi = true; T.giroNomiAttuale = nm.at;
   requestAnimationFrame(() => {
     const g = $('ruotanomi'); if (!g) { T.girandoNomi = false; return; }
     g.style.transition = 'transform 4.2s cubic-bezier(.12,.6,.1,1)'; g.style.transform = `rotate(${T.ruotaNomi}deg)`;
   });
   let k = 0; const iv = setInterval(() => { suoni.tic(); if (++k > 30) clearInterval(iv); }, 140);
-  setTimeout(() => { T.girandoNomi = false; T.nomiFinito = nm.at; suoni.applausi(); coriandoli(120); disegna(); }, 4300);
+  setTimeout(() => { if (T.giroNomiAttuale !== nm.at) return; T.girandoNomi = false; T.giroNomiAttuale = null; T.nomiFinito = nm.at; suoni.applausi(); coriandoli(120); disegna(); }, 4300);
 }
 function scena() {
   const f = T.serata.fase, z = T.avz || {};
@@ -860,7 +880,13 @@ function chiaveScena() { const tv = T.serata.tv || {}; return T.serata.fase + '|
 function disegna() {
   if (T.girando || T.girandoNomi) return;
   // ridisegna solo se qualcosa è cambiato: altrimenti le animazioni d'ingresso ripartono di continuo
-  const html = scena();
+  let html;
+  try { html = scena(); }
+  catch (e) {
+    console.warn('scena', e);
+    const s = passoCorrente();
+    html = `<div class="c"><div class="t acc" style="font-size:84px">Capodanno in Pigiama</div><div class="s" style="font-size:30px">${s ? 'Un attimo…' : ''}</div></div>${luci()}`;
+  }
   if (html !== disegna.ultimo) {
     const el = $('scena'), stessa = disegna.chiave === chiaveScena();
     el.innerHTML = html; disegna.ultimo = html;
@@ -947,13 +973,13 @@ function giraRuota(spin) {
   const seg = 360 / lista.length, target = 360 - (idx * seg + seg / 2), cur = ((T.ruota % 360) + 360) % 360;
   let delta = target - cur; if (delta < 0) delta += 360;
   T.girando = false; disegna();            // ruota ferma nella posizione di prima
-  T.ruota += 360 * 5 + delta; T.girando = true;
+  T.ruota += 360 * 5 + delta; T.girando = true; T.giroAttuale = spin.at;
   requestAnimationFrame(() => {
     const g = $('ruota'); if (!g) { T.girando = false; return; }
     g.style.transition = 'transform 4.2s cubic-bezier(.12,.6,.1,1)'; g.style.transform = `rotate(${T.ruota}deg)`;
   });
   let k = 0; const iv = setInterval(() => { suoni.tic(); if (++k > 30) clearInterval(iv); }, 140);
-  setTimeout(() => { T.girando = false; T.spinFinito = spin.at; suoni.ding(); coriandoli(60); disegna(); aggiornaMusica(); }, 4300);
+  setTimeout(() => { if (T.giroAttuale !== spin.at) return; T.girando = false; T.giroAttuale = null; T.spinFinito = spin.at; suoni.ding(); coriandoli(60); disegna(); aggiornaMusica(); }, 4300);
 }
 function avviaTimer(t) {
   fermaTimer();
@@ -976,24 +1002,36 @@ function disegnaTimer() {
     ${t.target ? `<div class="f" style="font-size:44px">${t.count}/${t.target}${fallito ? ' · Si ricomincia!' : riuscito ? ' · Ce l\'ha fatta!' : ''}</div>` : ''}`;
 }
 
-async function suCambioSerata(nuova) {
-  const prima = T.serata; T.serata = nuova;
+// gli aggiornamenti arrivano uno alla volta (realtime e controllo periodico non si accavallano)
+let codaSerata = Promise.resolve();
+function suCambioSerata(nuova) {
+  codaSerata = codaSerata.then(() => applicaSerata(nuova)).catch(e => { console.warn('aggiornamento TV', e); try { disegna(); aggiornaMusica(); } catch (e2) { /* niente */ } });
+  return codaSerata;
+}
+const prova = async (fn) => { try { await fn(); } catch (e) { console.warn('TV: caricamento non riuscito, continuo', e); } };
+async function applicaSerata(nuova) {
+  const prima = T.serata;
+  if (prima && JSON.stringify(prima) === JSON.stringify(nuova)) return;
+  T.serata = nuova;
   const tvP = (prima && prima.tv) || {}, tvN = nuova.tv || {};
   const cambiataFase = !prima || prima.fase !== nuova.fase;
   if (cambiataFase || prima.spareggio_id !== nuova.spareggio_id) {
-    if (cambiataFase) { T.persone = await q(sb.from('persone').select('*').order('creata_il')); await preparaUrl([...T.persone.map(p => p.foto_path), ...T.persone.map(p => p.viso_path)]); }
-    await caricaRisultati(); await caricaSpareggio(); await aggiornaAvanzamento();
+    if (cambiataFase) await prova(async () => { T.persone = await q(sb.from('persone').select('*').order('creata_il')); await preparaUrl([...T.persone.map(p => p.foto_path), ...T.persone.map(p => p.viso_path)]); });
+    await prova(caricaRisultati); await prova(caricaSpareggio); await prova(aggiornaAvanzamento);
     const s = passoCorrente();
     if (!cambiataFase && prima.spareggio_id && !nuova.spareggio_id && s && s.k === 'catWin') rivela();
   }
   if (tvN.prima && !tvP.prima && !cambiataFase) {   // parte pegni e bimbi: presenze e foto aggiornate
-    T.persone = await q(sb.from('persone').select('*').order('creata_il')); await preparaUrl([...T.persone.map(p => p.foto_path), ...T.persone.map(p => p.viso_path)]);
+    await prova(async () => { T.persone = await q(sb.from('persone').select('*').order('creata_il')); await preparaUrl([...T.persone.map(p => p.foto_path), ...T.persone.map(p => p.viso_path)]); });
   }
   const passoP = tvP.steps ? tvP.i : -1, passoN = tvN.steps ? tvN.i : -1;
   const cambioPasso = passoP !== passoN || JSON.stringify(tvP.steps) !== JSON.stringify(tvN.steps);
+  if (cambioPasso || cambiataFase) {   // si è passati oltre: una ruota ancora in giro non blocca il nuovo passo
+    if (T.girando || T.girandoNomi) { T.girando = false; T.girandoNomi = false; T.giroAttuale = null; T.giroNomiAttuale = null; }
+  }
   if (cambioPasso) {
-    if (!T.ris && ['premiazione', 'fine'].includes(nuova.fase)) await caricaRisultati();
-    const sp = passoCorrente(); if (sp && sp.k === 'pegno') { await aggiornaElenchi(); await caricaSelfie(); }
+    if (!T.ris && ['premiazione', 'fine'].includes(nuova.fase)) await prova(caricaRisultati);
+    const sp = passoCorrente(); if (sp && sp.k === 'pegno') { await prova(aggiornaElenchi); await prova(caricaSelfie); }
     entraPasso(); aggiornaMusica();
   }
   if (tvN.spin && (!tvP.spin || tvN.spin.at !== tvP.spin.at) && !cambioPasso) { aggiornaElenchi(); disegna(); giraRuota(tvN.spin); }
@@ -1195,6 +1233,17 @@ async function avvia() {
     tickCountdown();
     if (T.sp && !T.sp.vincitore_id) { const el = $('spresta'); if (el) { const r = Math.max(0, Math.ceil((new Date(T.sp.fine) - new Date()) / 1000)); el.textContent = r; el.style.color = r <= 5 ? 'var(--bad)' : ''; if (r <= 5 && r > 0) suoni.tic(); } }
   }, 1000);
+  T.girandoDa = 0;
+  setInterval(() => {
+    // una ruota non gira mai più di 5 secondi: se il blocco resta (es. passo cambiato a metà giro), si sblocca
+    if (T.girando || T.girandoNomi) { if (!T.girandoDa) T.girandoDa = Date.now(); else if (Date.now() - T.girandoDa > 6000) { T.girando = false; T.girandoNomi = false; T.girandoDa = 0; } }
+    else T.girandoDa = 0;
+    if (!T.girando && !T.girandoNomi && !T.rivelando) { try { disegna(); } catch (e) { console.warn(e); } }
+  }, 2000);
+  setInterval(async () => {   // se un aggiornamento in tempo reale si perde (Wi-Fi, PC in pausa), lo recupero da qui
+    try { const s = await q(sb.from('serata').select('*').eq('id', 1).single()); if (s && JSON.stringify(s) !== JSON.stringify(T.serata)) suCambioSerata(s); } catch (e) { /* riprovo */ }
+  }, 5000);
+  setInterval(controllaMusica, 12000);
   setInterval(() => { if (T.sp && !T.sp.vincitore_id) aggiornaAvanzamento().then(() => { const s = passoCorrente(); if (s && s.k === 'catWin') disegna(); }); }, 3000);
   disegna();
   schermataAvvio();
