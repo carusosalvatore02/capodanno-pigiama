@@ -678,12 +678,17 @@ function vistaPegno(s, tv) {
       <div class="card" style="margin-top:18px;padding:30px 26px;border-color:var(--acc)"><div class="s" style="font-size:24px">${pg.supporto === 'mimo' ? 'Il film era' : 'La canzone era'}</div><div class="t" style="font-size:64px;margin-top:10px">${esc(indovinato)}</div></div></div>` : ruotaSVG()}</div>`;
 }
 function vistaKaraoke(p, s, tv) {
-  const n = T.brani.length, gap = 12;
-  const lungo = Math.max(8, ...T.brani.map(b => b.titolo.length));
+  // con tante canzoni: pagine da 15 che cambiano da sole; se la regia ne sceglie una, si va alla sua pagina
+  const pagine = Math.max(1, Math.ceil(T.brani.length / 15)), PER = Math.ceil(T.brani.length / pagine);   // pagine piene uguali
+  const iScelta = T.brani.findIndex(b => b.id === tv.karaoke);
+  const pg = pagine === 1 ? 0 : iScelta >= 0 ? Math.floor(iScelta / PER) : Math.floor(Date.now() / 9000) % pagine;
+  const base = pg * PER, brani = pagine === 1 ? T.brani : T.brani.slice(base, base + PER);
+  const n = brani.length, gap = 12;
+  const lungo = Math.max(8, ...brani.map(b => b.titolo.length));
   // colonne e righe: tutti i titoli devono stare nello schermo, con il carattere più grande possibile
   let best = null;
   for (let col = 1; col <= 7; col++) {
-    const righe = Math.max(1, Math.ceil(n / col));
+    const righe = Math.max(1, Math.ceil((pagine > 1 ? PER : n) / col));
     const cellH = (470 - gap * (righe - 1)) / righe, cellW = (1200 - gap * (col - 1)) / col - 60;
     const perRiga = Math.ceil(lungo / 2);                       // al massimo 2 righe di testo
     const font = Math.floor(Math.min(34, cellH / 2.7, cellW / (perRiga * .56)));
@@ -691,10 +696,10 @@ function vistaKaraoke(p, s, tv) {
   }
   const { col, righe } = best, font = Math.max(13, best.font);
   return `<div style="position:absolute;inset:0;display:flex;flex-direction:column;padding:26px 40px 84px;gap:16px">
-    <div class="row" style="gap:20px;justify-content:center;flex:none">${av(p, 84)}<div><div class="f" style="font-size:42px">${esc(nome(p))} canta!</div><div class="s" style="font-size:22px">Scegliete tutti insieme la canzone</div></div></div>
-    ${n ? `<div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(${col},minmax(0,1fr));grid-template-rows:repeat(${righe},minmax(0,1fr));gap:${gap}px">${T.brani.map((b, i) => {
-        const sc = tv.karaoke === b.id;
-        return `<div class="card in" style="animation-delay:${Math.min(i, 30) * 30}ms;min-height:0;overflow:hidden;display:flex;align-items:center;gap:10px;padding:6px 14px;font-size:${font}px;font-weight:800${sc ? ';border:3px solid var(--acc);color:#1B2346;background:linear-gradient(180deg,#FFD47E,#FFC145);box-shadow:0 0 34px rgba(255,200,87,.55)' : ''}"><span style="font-family:Fredoka;flex:none;color:${sc ? '#1B2346' : 'var(--acc)'}">${i + 1}</span><span style="line-height:1.12;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${esc(b.titolo)}</span></div>`;
+    <div class="row" style="gap:20px;justify-content:center;flex:none">${av(p, 84)}<div><div class="f" style="font-size:42px">${esc(nome(p))} canta!</div><div class="s" style="font-size:22px">Scegliete tutti insieme la canzone${pagine > 1 ? ` · ${T.brani.length} canzoni · pagina ${pg + 1} di ${pagine}` : ''}</div></div></div>
+    ${n ? `<div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(${col},minmax(0,1fr));grid-template-rows:repeat(${righe},minmax(0,1fr));gap:${gap}px">${brani.map((b, j) => {
+        const sc = tv.karaoke === b.id, i = base + j;
+        return `<div class="card in" style="animation-delay:${Math.min(j, 30) * 30}ms;min-height:0;overflow:hidden;display:flex;align-items:center;gap:10px;padding:6px 14px;font-size:${font}px;font-weight:800${sc ? ';border:3px solid var(--acc);color:#1B2346;background:linear-gradient(180deg,#FFD47E,#FFC145);box-shadow:0 0 34px rgba(255,200,87,.55)' : ''}"><span style="font-family:Fredoka;flex:none;color:${sc ? '#1B2346' : 'var(--acc)'}">${i + 1}</span><span style="line-height:1.12;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${esc(b.titolo)}</span></div>`;
       }).join('')}</div>`
       : '<div class="s" style="text-align:center;margin-top:60px">Nessuna canzone: aggiungile dalla Regia, nelle Impostazioni</div>'}
   </div>${luci()}`;
