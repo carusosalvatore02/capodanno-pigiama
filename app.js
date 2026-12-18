@@ -957,6 +957,19 @@ async function caricaPronostici() {
   S.g.pronFam = pf[0] ? pf[0].famiglia_id : null;
   S.g.jolly = jo[0] ? jo[0].categoria_id : null;
 }
+// chi arriva (o viene segnato assente) mentre si vota compare da solo, senza ricaricare l'app
+setInterval(async () => {
+  if (!S.me || S.screen !== 'main' || !S.serata || !['pronostici', 'votazioni'].includes(S.serata.fase) || !S.g.tutti || document.visibilityState !== 'visible') return;
+  try {
+    const tutti = await q(sb.from('persone').select('*').order('creata_il'));
+    const firma = l => l.map(p => [p.id, p.presente, p.senza_pigiama, p.assente].join(':')).join('|');
+    if (firma(tutti) === firma(S.g.tutti)) return;
+    S.g.tutti = tutti; const io = tutti.find(p => p.id === S.me.id); if (io) S.me = io;
+    await preparaUrl([...tutti.map(p => p.foto_path), ...tutti.map(p => p.viso_path)]);
+    const scrive = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (!S.sheet && !scrive && S.tab === 'home') render();
+  } catch (e) { /* riprovo */ }
+}, 12000);
 async function caricaVoti() {
   const me = S.me.id;
   const [pg, vp] = await Promise.all([
@@ -1099,19 +1112,25 @@ function vistaVotazioni() {
   const pag = S.g.pag, vp = S.g.vp, cats = S.categorie;
   const npag = Object.keys(pag).length, nvp = Object.keys(vp).length;
   const daConf = Object.values(pag).filter(x => !x.conf).length + Object.values(vp).filter(x => !x.conf).length;
-  const tuttiConf = nvp === cats.length && !daConf;
+  // voto completo = 4 premi + stelle a ogni pigiama in gara delle altre famiglie + nessuno ancora in arrivo
+  const daStellare = S.g.tutti.filter(p => p.presente && !p.senza_pigiama && p.famiglia_id !== S.me.famiglia_id);
+  const senzaStelle = daStellare.filter(p => !pag[p.id]);
+  const inArrivo = S.g.tutti.filter(p => !p.presente && !p.assente);
+  const completo = nvp === cats.length && !senzaStelle.length && !daConf && !inArrivo.length;
+  const tuttiConf = completo;
   let corpo = '';
   if (S.g.vtab === 'pagelle') {
     const altre = S.g.famiglie.filter(x => x.id !== S.me.famiglia_id);
-    corpo = `<p class="tiny mute">Da 1 a 5 stelle ai pigiami delle altre famiglie, bimbi compresi. Non serve votarli tutti. Tocca di nuovo la stessa stella per togliere il voto.</p>
+    corpo = `<p class="tiny mute">Da 1 a 5 stelle a ogni pigiama delle altre famiglie, bimbi compresi: per completare il voto servono le stelle a tutti. Tocca di nuovo la stessa stella per cambiare il voto.</p>
     ${altre.map(x => {
       const m = S.g.tutti.filter(p => p.famiglia_id === x.id && p.presente && !p.senza_pigiama);
-      if (!m.length) return '';
+      const attesi = S.g.tutti.filter(p => p.famiglia_id === x.id && !p.presente && !p.assente);
+      if (!m.length) return attesi.length ? `<div class="card" style="opacity:.6"><b>${esc(nomeFamiglia(x))}</b><p class="small mute" style="margin-top:6px">In arrivo: ${attesi.map(p => esc(nomeVisto(p))).join(', ')}. Quando arrivano potrai dare le stelle anche a loro.</p></div>` : '';
       return `<div class="card"><b>${esc(nomeFamiglia(x))}</b>${m.map(p => {
         const v = pag[p.id];
         return `<div class="member" style="flex-wrap:wrap">${avatarGara(p, 46)}<div class="grow"><b>${esc(nomeVisto(p))}</b><div class="tiny mute">${p.tipo === 'bimbo' ? esc(p.titolo_buffo) : 'Adulto'}</div></div>${v && v.conf ? '<span class="tag">Confermato</span>' : ''}
           <div class="stars" style="flex-basis:100%">${[1, 2, 3, 4, 5].map(n => `<button class="star ${v && v.s >= n ? 'on' : ''}" data-a="gstella" data-p="${p.id}" data-v="${n}" aria-label="${n} stelle a ${esc(nomeVisto(p))}">★</button>`).join('')}</div></div>`;
-      }).join('')}</div>`;
+      }).join('')}${attesi.length ? `<p class="tiny mute" style="margin-top:8px">In arrivo: ${attesi.map(p => esc(nomeVisto(p))).join(', ')}</p>` : ''}</div>`;
     }).join('')}`;
   } else {
     const g = inGara().filter(p => p.id !== S.me.id);
@@ -1126,11 +1145,14 @@ function vistaVotazioni() {
         }).join('')}</div></div>`;
     }).join('')}`;
   }
-  return `<div class="seg"><button class="${S.g.vtab === 'pagelle' ? 'on' : ''}" data-a="gvtab" data-v="pagelle">Pagelle · ${npag}</button><button class="${S.g.vtab === 'premi' ? 'on' : ''}" data-a="gvtab" data-v="premi">Premi · ${nvp}/${cats.length}</button></div>
+  const nStelle = daStellare.length - senzaStelle.length;
+  const mancano = [nvp < cats.length ? `<b>${cats.length - nvp}</b> ${cats.length - nvp === 1 ? 'premio' : 'premi'}` : '', senzaStelle.length ? `le stelle a <b>${senzaStelle.length}</b> ${senzaStelle.length === 1 ? 'persona' : 'persone'}` : ''].filter(Boolean);
+  const avvisoArrivo = inArrivo.length ? `<div class="small" style="color:var(--acc)">Ancora in arrivo: <b>${inArrivo.map(p => esc(nomeVisto(p))).join(', ')}</b>. Quando arrivano dovrai votare anche loro: il voto sarà completo solo dopo.</div>` : '';
+  return `<div class="seg"><button class="${S.g.vtab === 'pagelle' ? 'on' : ''}" data-a="gvtab" data-v="pagelle">Stelle · ${nStelle}/${daStellare.length}</button><button class="${S.g.vtab === 'premi' ? 'on' : ''}" data-a="gvtab" data-v="premi">Premi · ${nvp}/${cats.length}</button></div>
     ${corpo}
     <div class="card col" style="position:sticky;bottom:64px;background:var(--bg2)">
-      ${tuttiConf ? `<div class="row"><span class="grow"><b>Tutti i voti sono confermati</b><div class="tiny mute">Puoi ancora cambiarli o aggiungere pagelle finché le votazioni sono aperte.</div></span></div>`
-        : `<div class="small">${daConf ? `<b>${daConf}</b> ${daConf === 1 ? 'voto da confermare' : 'voti da confermare'}` : 'Nessun voto nuovo da confermare'}${nvp < cats.length ? ` · mancano <b>${cats.length - nvp}</b> premi` : ''}</div>`}
+      ${tuttiConf ? `<div class="row"><span class="grow"><b style="color:var(--ok)">✓ Hai votato tutto!</b><div class="tiny mute">Puoi ancora cambiare i voti finché le votazioni sono aperte.</div></span></div>`
+        : `<div class="small">${daConf ? `<b>${daConf}</b> ${daConf === 1 ? 'voto da confermare' : 'voti da confermare'}` : 'Nessun voto nuovo da confermare'}${mancano.length ? ` · mancano ${mancano.join(' e ')}` : ''}</div>${avvisoArrivo}`}
       <button class="btn full" data-a="gconferma" ${daConf ? '' : 'disabled'}>Conferma voto</button>
       <p class="tiny mute">Anche dopo la conferma puoi cambiare i voti finché le votazioni sono aperte: ogni modifica si salva da sola.</p>
     </div>`;
@@ -1337,20 +1359,23 @@ function contatori() {
   return `<div class="card row" style="justify-content:space-around;text-align:center">
     <div><div class="f" style="font-size:28px;color:var(--acc)">${pres}/${P.length}</div><div class="tiny mute">Presenti</div></div>
     <div><div class="f" style="font-size:28px;color:var(--pink)">${senza}</div><div class="tiny mute">Senza pigiama</div></div>
+    <div><div class="f" style="font-size:28px">${P.filter(p => !p.presente && !p.assente).length}</div><div class="tiny mute">In arrivo</div></div>
+    ${P.some(p => p.assente) ? `<div><div class="f" style="font-size:28px;color:var(--bad)">${P.filter(p => p.assente).length}</div><div class="tiny mute">Assenti</div></div>` : ''}
     <div><div class="f" style="font-size:28px">${P.filter(p => p.tipo === 'bimbo' && p.presente && !p.foto_path).length}</div><div class="tiny mute">Foto bimbi mancanti</div></div></div>`;
 }
 function adminArrivi() {
   const A = S.adm;
   return `${contatori()}${A.famiglie.map(f => {
     const m = membriDi(f.id);
-    return `<div class="card"><div class="row" style="margin-bottom:4px"><div class="grow"><b>${esc(nomeFamiglia(f))}</b></div>${m.some(p => !p.presente) ? `<button class="chip" data-a="adfampres" data-v="${f.id}">Tutti presenti</button>` : ''}</div>
+    return `<div class="card"><div class="row" style="margin-bottom:4px"><div class="grow"><b>${esc(nomeFamiglia(f))}</b></div>${m.some(p => !p.presente && !p.assente) ? `<button class="chip" data-a="adfampres" data-v="${f.id}">Tutti presenti</button>` : ''}</div>
       ${m.map(p => `<div class="member" style="flex-wrap:wrap">${avatar(p, 40)}<div class="grow"><b>${esc(nomeVisto(p))}</b><div class="tiny mute">${p.tipo === 'bimbo' ? `${p.eta} anni` : (p.user_id ? 'Adulto' : 'Adulto senza account')}</div></div>
-        <div class="row" style="flex-basis:100%;justify-content:flex-end;gap:8px"><button class="chip ${p.presente ? 'on' : ''}" data-a="adpres" data-v="${p.id}" aria-pressed="${p.presente}">Presente</button>
-        ${p.tipo === 'adulto'
+        <div class="row" style="flex-basis:100%;justify-content:flex-end;gap:8px;flex-wrap:wrap">${p.assente ? '' : `<button class="chip ${p.presente ? 'on' : ''}" data-a="adpres" data-v="${p.id}" aria-pressed="${p.presente}">Presente</button>`}
+        <button class="chip" style="${p.assente ? 'background:var(--bad);color:#fff;border-color:var(--bad)' : ''}" data-a="adassente" data-v="${p.id}" aria-pressed="${!!p.assente}">${p.assente ? 'Assente ✕' : 'Assente'}</button>
+        ${p.assente ? '' : p.tipo === 'adulto'
           ? `<button class="chip" style="${p.senza_pigiama ? 'background:var(--pink);color:#2A1630;border-color:var(--pink)' : ''}" data-a="adsenza" data-v="${p.id}" aria-pressed="${p.senza_pigiama}">Senza pigiama</button>`
           : `<label class="chip filebtn" style="${p.foto_path ? 'background:var(--ok);color:#0F3320;border-color:var(--ok)' : ''}">${p.foto_path ? 'Foto ok' : 'Foto'}<input type="file" accept="image/*" capture="environment" data-file="kidfoto" data-id="${p.id}"></label>`}
       </div></div>`).join('')}</div>`;
-  }).join('')}<p class="tiny mute">Chi non è presente non vota e non può essere votato. Chi è senza pigiama vota, ma non può essere votato, e paga 2 pegni.</p>`;
+  }).join('')}<p class="tiny mute">Chi non è presente non vota e non può essere votato. Chi è senza pigiama vota, ma non può essere votato, e paga 2 pegni. <b>Assente</b> = non viene più: non vota, non è votato, e gli altri possono completare il voto senza di lui (finché qualcuno è "in arrivo", nessun voto risulta completo).</p>`;
 }
 function adminFasi() {
   const A = S.adm, z = A.avz || {}, fase = S.serata.fase, i = FASI_ORDINE.indexOf(fase);
@@ -1365,7 +1390,9 @@ function adminFasi() {
       <div class="member"><span class="grow">Presenti</span><b>${z.presenti ?? '–'} / ${z.iscritti ?? '–'}</b></div>
       <div class="member"><span class="grow">Senza pigiama</span><b>${z.senza_pigiama ?? '–'}</b></div>
       <div class="member"><span class="grow">Pronostici completi</span><b>${z.pronostici_completi ?? '–'} / ${z.adulti_presenti ?? '–'}</b></div>
-      <div class="member"><span class="grow">Voti confermati (4 premi)</span><b>${z.voti_completi ?? '–'} / ${z.adulti_presenti ?? '–'}</b></div>
+      <div class="member"><span class="grow">In arrivo · assenti</span><b>${z.in_arrivo ?? '–'} · ${z.assenti ?? '–'}</b></div>
+      <div class="member"><span class="grow">Voto completo (premi + stelle a tutti)</span><b>${z.voti_completi ?? '–'} / ${z.adulti_presenti ?? '–'}</b></div>
+      ${z.in_arrivo ? '<p class="tiny mute">Finché qualcuno è in arrivo nessun voto risulta completo: segna gli arrivi, o "Assente" chi non viene più.</p>' : ''}
       <p class="tiny mute" style="margin-top:8px">Si aggiorna da solo ogni 5 secondi. Solo numeri: nemmeno tu vedi i risultati.</p></div>
     <div class="card"><h3>Iscrizioni</h3><p class="small mute" style="margin-bottom:10px">${S.serata.iscrizioni_aperte ? 'Aperte: gli amici possono iscriversi e modificare i figli.' : 'Chiuse: nuove persone le aggiungi solo tu.'}</p>
       <button class="btn ghost full" data-a="aditer">${S.serata.iscrizioni_aperte ? 'Chiudi le iscrizioni' : 'Riapri le iscrizioni'}</button></div>
@@ -1424,6 +1451,7 @@ function sheetAdmin(s) {
     <div class="field"><label for="ap-fam">Famiglia</label><select id="ap-fam" data-k="famiglia_id" style="padding:13px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);min-height:50px">${S.adm.famiglie.map(f => `<option value="${f.id}" ${f.id === s.famiglia_id ? 'selected' : ''}>${esc(nomeFamiglia(f))}</option>`).join('')}</select></div>
     <label class="check ${s.presente ? 'on' : ''}"><input type="checkbox" data-a="adspunta" data-v="presente" ${s.presente ? 'checked' : ''}><span>Presente alla festa</span></label>
     <label class="check ${s.senza_pigiama ? 'on' : ''}"><input type="checkbox" data-a="adspunta" data-v="senza_pigiama" ${s.senza_pigiama ? 'checked' : ''}><span>Senza pigiama</span></label>
+    <label class="check ${s.assente ? 'on' : ''}"><input type="checkbox" data-a="adspunta" data-v="assente" ${s.assente ? 'checked' : ''}><span>Assente definitivo (non viene più)</span></label>
     ${!bimbo && !s.id ? `<div class="card col"><b>Account per entrare nell'app</b>
       <div class="field"><label for="ap-ut">Nome utente</label><input id="ap-ut" type="text" data-k="utente" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(s.utente || '')}" placeholder="lascia vuoto: niente account"></div>
       <div class="field"><label for="ap-pinn">PIN (6 cifre)</label><input id="ap-pinn" class="otp" type="text" inputmode="numeric" maxlength="6" data-k="pin" value="${esc(s.pin || '')}"></div>
@@ -1728,7 +1756,8 @@ async function azioneAdmin(a, v, el) {
     case 'adsez': A.sez = v; A.confermaFoto = false; if (v === 'fasi') aggiornaAvanzamento(true); if (v === 'show') await controllaPareggio(); return true;
     case 'adpres': { const p = personaDi(v); await aggiornaPersona(v, p.presente ? { presente: false, senza_pigiama: false } : { presente: true }); return true; }
     case 'adsenza': { const p = personaDi(v); await aggiornaPersona(v, p.senza_pigiama ? { senza_pigiama: false } : { senza_pigiama: true, presente: true }); return true; }
-    case 'adfampres': for (const p of membriDi(v).filter(x => !x.presente)) await aggiornaPersona(p.id, { presente: true }); return true;
+    case 'adfampres': for (const p of membriDi(v).filter(x => !x.presente && !x.assente)) await aggiornaPersona(p.id, { presente: true }); return true;
+    case 'adassente': { const p = personaDi(v); await aggiornaPersona(v, p.assente ? { assente: false } : { assente: true, presente: false, senza_pigiama: false }); toast(p.assente ? `${nomeVisto(p)}: di nuovo invitato` : `${nomeVisto(p)} segnato assente`); return true; }
     case 'adfase': S.sheet = { tipo: 'adfase', fase: v, chiudi: true, err: '' }; return true;
     case 'adconfermafase': {
       s.busy = true; render();
@@ -1764,7 +1793,7 @@ async function azioneAdmin(a, v, el) {
     case 'adedit': {
       const p = personaDi(v);
       const ut = (S.adm.utenti || {})[p.id];
-      S.sheet = { tipo: 'adpersona', id: p.id, ptipo: p.tipo, nome: p.nome, cognome: p.cognome || '', soprannome: p.soprannome || '', eta: p.eta == null ? '' : String(p.eta), titolo: p.titolo_buffo || '', famiglia_id: p.famiglia_id, isMe: p.id === S.me.id, haAccount: !!p.user_id, voce: p.voce || null, auguri: p.auguri || '', presente: !!p.presente, senza_pigiama: !!p.senza_pigiama,
+      S.sheet = { tipo: 'adpersona', id: p.id, ptipo: p.tipo, nome: p.nome, cognome: p.cognome || '', soprannome: p.soprannome || '', eta: p.eta == null ? '' : String(p.eta), titolo: p.titolo_buffo || '', famiglia_id: p.famiglia_id, isMe: p.id === S.me.id, haAccount: !!p.user_id, voce: p.voce || null, auguri: p.auguri || '', presente: !!p.presente, senza_pigiama: !!p.senza_pigiama, assente: !!p.assente,
         utente: ut || (p.tipo === 'adulto' && !p.user_id ? utenteSuggerito(p.nome, p.cognome) : ''), pin: ut ? '' : (p.tipo === 'adulto' ? pinCasuale() : ''), err: '' };
       return true;
     }
@@ -1803,7 +1832,7 @@ async function azioneAdmin(a, v, el) {
     }
     case 'adsalvapersona': {
       const bimbo = s.ptipo === 'bimbo';
-      const campi = { nome: s.nome.trim(), famiglia_id: s.famiglia_id, auguri: (s.auguri || '').trim().slice(0, 160) || null, presente: !!s.presente, senza_pigiama: !!s.senza_pigiama };
+      const campi = { nome: s.nome.trim(), famiglia_id: s.famiglia_id, auguri: (s.auguri || '').trim().slice(0, 160) || null, presente: !s.assente && !!s.presente, senza_pigiama: !s.assente && !!s.senza_pigiama, assente: !!s.assente };
       const nuovoUt = !bimbo && !s.id ? (s.utente || '').trim().toLowerCase() : '', nuovoPin = (s.pin || '').replace(/\D/g, '');
       if (nuovoUt && nuovoPin.length !== 6) { s.err = 'Il PIN dell\'account deve avere 6 cifre.'; return true; }
       if (!campi.nome) { s.err = 'Il nome è obbligatorio.'; return true; }

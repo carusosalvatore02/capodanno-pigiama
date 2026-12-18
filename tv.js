@@ -384,13 +384,13 @@ function candidatiCheScorrono() {
   // tutti gli invitati, famiglia per famiglia: si possono votare quelli arrivati e in pigiama;
   // gli altri si vedono più tenui. Se sono più di 24, scorrono a pagine ogni 10 secondi.
   const ordineFam = new Map((T.famiglie || []).map((f, i) => [f.id, i]));
-  const tutti = [...T.persone].sort((a, b) => (ordineFam.get(a.famiglia_id) ?? 99) - (ordineFam.get(b.famiglia_id) ?? 99) || (a.tipo === b.tipo ? 0 : a.tipo === 'adulto' ? -1 : 1));
+  const tutti = [...T.persone].sort((a, b) => (a.assente ? 1 : 0) - (b.assente ? 1 : 0) || (ordineFam.get(a.famiglia_id) ?? 99) - (ordineFam.get(b.famiglia_id) ?? 99) || (a.tipo === b.tipo ? 0 : a.tipo === 'adulto' ? -1 : 1));
   if (!tutti.length) return '';
   const PER = 24, pagine = Math.ceil(tutti.length / PER), pg = pagine > 1 ? Math.floor(Date.now() / 10000) % pagine : 0;
   const qui = tutti.slice(pg * PER, pg * PER + PER), dim = qui.length > 16 ? 78 : 96;
   const votato = new Set(((T.avz || {}).chi_ha_votato) || []);
   const voce = (p, i) => {
-    const ok = p.presente && !p.senza_pigiama, nota = !p.presente ? 'in arrivo' : (p.senza_pigiama ? 'senza pigiama' : '');
+    const ok = p.presente && !p.senza_pigiama, nota = p.assente ? 'assente' : !p.presente ? 'in arrivo' : (p.senza_pigiama ? 'senza pigiama' : '');
     const fatto = votato.has(p.id);   // ha confermato tutti i voti: velo verde con la spunta
     return `<div class="gpop" style="animation-delay:${(i * .07).toFixed(2)}s;display:flex;flex-direction:column;align-items:center;gap:5px;width:${dim + 30}px;opacity:${ok ? 1 : .42}">
       <div style="position:relative;height:${dim}px;display:grid;place-items:center">${av(p, p.tipo === 'bimbo' ? Math.round(dim * .78) : dim)}${fatto ? `<div class="votato" style="width:${dim}px;height:${dim}px"><svg viewBox="0 0 24 24" width="${Math.round(dim * .5)}" height="${Math.round(dim * .5)}" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>` : ''}</div>
@@ -399,7 +399,8 @@ function candidatiCheScorrono() {
   };
   return `<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px 10px;max-width:1180px;margin:26px auto 0">${qui.map(voce).join('')}</div>
     <div style="margin-top:10px;font-size:15px;font-weight:800;color:var(--mute)"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:rgba(80,200,120,.75);color:#fff;font-size:12px;vertical-align:-4px;margin-right:6px">✓</span>ha già votato<span style="margin:0 14px;opacity:.5">·</span>i bimbi non votano, ma ricevono le stelle dagli adulti${pagine > 1 ? ` · ${pg + 1} / ${pagine}` : ''}</div>
-    ${tutti.some(p => p.presente && p.senza_pigiama) ? '<div style="margin-top:4px;font-size:15px;font-weight:800;color:var(--mute)">chi è senza pigiama non può essere votato, ma può votare gli altri</div>' : ''}`;
+    ${tutti.some(p => p.presente && p.senza_pigiama) ? '<div style="margin-top:4px;font-size:15px;font-weight:800;color:var(--mute)">chi è senza pigiama non può essere votato, ma può votare gli altri</div>' : ''}
+    ${tutti.some(p => !p.presente && !p.assente) ? '<div style="margin-top:4px;font-size:15px;font-weight:800;color:var(--acc)">la spunta compare quando sono arrivati tutti: chi è in arrivo va ancora votato</div>' : ''}`;
 }
 // prima parte (pegni e bimbi) avviata dalla regia prima della premiazione, anche a votazioni aperte
 function inPrima() { const tv = T.serata.tv || {}; return !!(tv.prima && tv.steps); }
