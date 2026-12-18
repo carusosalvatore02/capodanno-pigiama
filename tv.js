@@ -678,28 +678,24 @@ function vistaPegno(s, tv) {
       <div class="card" style="margin-top:18px;padding:30px 26px;border-color:var(--acc)"><div class="s" style="font-size:24px">${pg.supporto === 'mimo' ? 'Il film era' : 'La canzone era'}</div><div class="t" style="font-size:64px;margin-top:10px">${esc(indovinato)}</div></div></div>` : ruotaSVG()}</div>`;
 }
 function vistaKaraoke(p, s, tv) {
-  // con tante canzoni: pagine da 15 che cambiano da sole; se la regia ne sceglie una, si va alla sua pagina
-  const pagine = Math.max(1, Math.ceil(T.brani.length / 15)), PER = Math.ceil(T.brani.length / pagine);   // pagine piene uguali
-  const iScelta = T.brani.findIndex(b => b.id === tv.karaoke);
-  const pg = pagine === 1 ? 0 : iScelta >= 0 ? Math.floor(iScelta / PER) : Math.floor(Date.now() / 9000) % pagine;
-  const base = pg * PER, brani = pagine === 1 ? T.brani : T.brani.slice(base, base + PER);
-  const n = brani.length, gap = 12;
-  const lungo = Math.max(8, ...brani.map(b => b.titolo.length));
-  // colonne e righe: tutti i titoli devono stare nello schermo, con il carattere più grande possibile
+  // tutte le canzoni in una sola schermata: la griglia si adatta al numero dei titoli,
+  // e ogni titolo ha il carattere più grande che entra nella sua casella (i titoli lunghi un po' più piccoli)
+  const n = T.brani.length, gap = 8, H = 548, W = 1220, NUM = 40;
+  const fontDi = (b, ch, cw) => Math.min(32, ch / 2.45, cw / (Math.ceil(b.titolo.length / 2) * .56));
   let best = null;
   for (let col = 1; col <= 7; col++) {
-    const righe = Math.max(1, Math.ceil((pagine > 1 ? PER : n) / col));
-    const cellH = (470 - gap * (righe - 1)) / righe, cellW = (1200 - gap * (col - 1)) / col - 60;
-    const perRiga = Math.ceil(lungo / 2);                       // al massimo 2 righe di testo
-    const font = Math.floor(Math.min(34, cellH / 2.7, cellW / (perRiga * .56)));
-    if (!best || font > best.font) best = { col, righe, font };
+    const righe = Math.max(1, Math.ceil(n / col));
+    const ch = (H - gap * (righe - 1)) / righe, cw = (W - gap * (col - 1)) / col - NUM - 20;
+    const f = T.brani.map(b => fontDi(b, ch, cw)).sort((a, b) => a - b);
+    const voto = f.length ? (f[Math.floor(f.length * .1)] + f[Math.floor(f.length / 2)]) / 2 : 0;
+    if (!best || voto > best.voto) best = { col, righe, ch, cw, voto };
   }
-  const { col, righe } = best, font = Math.max(13, best.font);
-  return `<div style="position:absolute;inset:0;display:flex;flex-direction:column;padding:26px 40px 84px;gap:16px">
-    <div class="row" style="gap:20px;justify-content:center;flex:none">${av(p, 84)}<div><div class="f" style="font-size:42px">${esc(nome(p))} canta!</div><div class="s" style="font-size:22px">Scegliete tutti insieme la canzone${pagine > 1 ? ` · ${T.brani.length} canzoni · pagina ${pg + 1} di ${pagine}` : ''}</div></div></div>
-    ${n ? `<div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(${col},minmax(0,1fr));grid-template-rows:repeat(${righe},minmax(0,1fr));gap:${gap}px">${brani.map((b, j) => {
-        const sc = tv.karaoke === b.id, i = base + j;
-        return `<div class="card in" style="animation-delay:${Math.min(j, 30) * 30}ms;min-height:0;overflow:hidden;display:flex;align-items:center;gap:10px;padding:6px 14px;font-size:${font}px;font-weight:800${sc ? ';border:3px solid var(--acc);color:#1B2346;background:linear-gradient(180deg,#FFD47E,#FFC145);box-shadow:0 0 34px rgba(255,200,87,.55)' : ''}"><span style="font-family:Fredoka;flex:none;color:${sc ? '#1B2346' : 'var(--acc)'}">${i + 1}</span><span style="line-height:1.12;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${esc(b.titolo)}</span></div>`;
+  const { col, righe, ch, cw } = best;
+  return `<div style="position:absolute;inset:0;display:flex;flex-direction:column;padding:18px 30px 78px;gap:12px">
+    <div class="row" style="gap:16px;justify-content:center;flex:none">${av(p, 62)}<div><div class="f" style="font-size:34px;line-height:1.1">${esc(nome(p))} canta!</div><div class="s" style="font-size:18px">Scegliete tutti insieme la canzone${n > 20 ? ` · ${n} canzoni` : ''}</div></div></div>
+    ${n ? `<div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(${col},minmax(0,1fr));grid-template-rows:repeat(${righe},minmax(0,1fr));gap:${gap}px">${T.brani.map((b, i) => {
+        const sc = tv.karaoke === b.id, font = Math.max(12, Math.floor(fontDi(b, ch, cw)));
+        return `<div class="card in" style="animation-delay:${Math.min(i, 40) * 18}ms;min-height:0;overflow:hidden;display:flex;align-items:center;gap:8px;padding:2px 10px;border-radius:12px;font-size:${font}px;font-weight:800${sc ? ';border:3px solid var(--acc);color:#1B2346;background:linear-gradient(180deg,#FFD47E,#FFC145);box-shadow:0 0 34px rgba(255,200,87,.55)' : ''}"><span style="font-family:Fredoka;flex:none;min-width:${Math.min(NUM, font * 1.6)}px;font-size:${Math.max(14, Math.min(26, ch * .42))}px;color:${sc ? '#1B2346' : 'var(--acc)'}">${i + 1}</span><span style="line-height:1.1;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${esc(b.titolo)}</span></div>`;
       }).join('')}</div>`
       : '<div class="s" style="text-align:center;margin-top:60px">Nessuna canzone: aggiungile dalla Regia, nelle Impostazioni</div>'}
   </div>${luci()}`;
@@ -800,7 +796,12 @@ async function controllaVideo() {
     if (T.video.el) { tv.karaokePausa ? T.video.el.pause() : T.video.el.play().catch(() => {}); }
     return;
   }
-  const locale = fileDelBrano(vuole);
+  let locale = fileDelBrano(vuole);
+  if (!locale && T.cartellaHandle) {
+    // video aggiunti dopo l'avvio della TV: rileggo la cartella e riprovo
+    try { await leggiCartella(T.cartellaHandle); aggiornaStatoCartella(); } catch (e) { console.warn(e); }
+    if (!T.video || T.video.at !== tv.karaokeAt) locale = fileDelBrano(vuole);
+  }
   if (locale) {
     chiudiVideo(false);
     T.video = { at: tv.karaokeAt };
@@ -809,7 +810,7 @@ async function controllaVideo() {
     return;
   }
   const id = idYoutube(vuole.url);
-  if (!id) { avvisoSpotify(T.videoLocali ? 'Nella cartella non c\'è il video di "' + vuole.titolo + '"' : 'Collega la cartella dei video karaoke dalla schermata iniziale della TV'); T.videoFinito = tv.karaokeAt; return; }
+  if (!id) { avvisoSpotify(T.videoLocali ? 'Nella cartella "' + (T.cartellaNome || '') + '" non c\'è il video di "' + vuole.titolo + '"' : 'Collega la cartella dei video karaoke dalla schermata iniziale della TV'); T.videoFinito = tv.karaokeAt; return; }
   chiudiVideo(false);
   T.video = { at: tv.karaokeAt };
   aggiornaMusica();                                   // la musica di sottofondo si ferma
