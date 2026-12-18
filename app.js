@@ -1346,7 +1346,7 @@ function vistaCruscotto() {
   const inOnda = (tv.prima || inPremi) && passo
     ? `<div class="card col" style="border-color:var(--acc)"><div class="tiny mute" style="font-weight:800">ORA SULLA TV · ${tv.i + 1} DI ${tv.steps.length}</div><div class="f" style="font-size:24px">${esc(etichettaPasso(passo))}</div>
         <div class="row"><button class="btn ghost" data-a="adindietro" ${tv.i === 0 ? 'disabled' : ''} style="min-width:96px">◀</button><button class="btn grow" data-a="adavanti" ${tv.i >= tv.steps.length - 1 || S.serata.spareggio_id ? 'disabled' : ''} style="font-size:20px">Avanti ▶</button></div>
-        <button class="chip" data-a="crushow" style="align-self:center">Comandi di questo momento (ruota, timer, carte…)</button></div>`
+        <button class="btn ghost full" data-a="adcrushow">Vai ai comandi di questo momento (ruota, timer, carte…) ›</button></div>`
     : `<div class="card"><div class="tiny mute" style="font-weight:800">ORA SULLA TV</div><div class="f" style="font-size:22px">${esc(FASI[fase])}</div></div>`;
   return `${inOnda}
     <div class="card col"><h3>Prima parte · pegni e bimbi</h3>${prima}</div>
@@ -1752,7 +1752,7 @@ async function azioneAdmin(a, v, el) {
   const A = S.adm, s = S.sheet;
   const rs = await azioneShow(a, v, el); if (rs) return rs;
   switch (a) {
-    case 'crushow': S.tab = 'admin'; A.sez = 'show'; await controllaPareggio(); window.scrollTo(0, 0); return true;
+    case 'adcrushow': S.tab = 'admin'; A.sez = 'show'; await controllaPareggio(); window.scrollTo(0, 0); return true;
     case 'adsez': A.sez = v; A.confermaFoto = false; if (v === 'fasi') aggiornaAvanzamento(true); if (v === 'show') await controllaPareggio(); return true;
     case 'adpres': { const p = personaDi(v); await aggiornaPersona(v, p.presente ? { presente: false, senza_pigiama: false } : { presente: true }); return true; }
     case 'adsenza': { const p = personaDi(v); await aggiornaPersona(v, p.senza_pigiama ? { senza_pigiama: false } : { senza_pigiama: true, presente: true }); return true; }
