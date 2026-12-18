@@ -8,7 +8,9 @@
      opzioni.riquadri(): elementi DOM da cui possono sbucare (app)
      opzioni.scala: dimensione di un adulto (bimbi = 70%)
    o.persone([{ id, faccia: url|null, voce: 'm'|'f'|'b', pigiama: 0..7, bimbo: bool }])
-   o.scena([{ id, x, fa: 'balla'|'saltella'|'festa'|'cammina' }])   (tv)
+   o.scena([{ id, x, fa: 'balla'|'saltella'|'festa'|'cammina'|'affaccia' }])   (tv)
+   'affaccia': l'omino sbuca dal bordo dello schermo (sinistra, destra o dall'alto) con testa e
+   mezzo busto e le mani appoggiate al bordo, poi si ritira e riappare altrove
    o.pausa(true|false)
    Interazioni: tocco = "Ahia!"; tieni premuto e trascina = penzola e urla;
    lascia piano = cade e rimbalza; lascia con uno scatto = vola via, urlo che
@@ -350,6 +352,36 @@ function crea(cont, opz) {
       else if (o.stato === 'saltella') { const d = t * 5 + o.f; a.bob = -Math.abs(Math.sin(d)) * 18; a.head = 10 * Math.sin(d); a.bS = 20 + 15 * Math.sin(d); a.bD = -20 - 15 * Math.sin(d); a.pom = 25 * Math.sin(d * 2); }
       else if (o.stato === 'festa') { const d = t * 4.5 + o.f, j = Math.abs(Math.sin(d)); a.bob = -j * 70; sq = j < .12 ? 1 - (.12 - j) * 1.2 : 1;
         a.bS = 160 + 12 * Math.sin(d * 4); a.bD = -160 - 12 * Math.sin(d * 4); a.aS = 20; a.aD = -20; a.gS = -10 * j; a.gD = 10 * j; a.sS = 30 * (1 - j); a.sD = 30 * (1 - j); a.head = 7 * Math.sin(d * 4); a.pom = 45 * Math.sin(d * 4); }
+      else if (o.stato === 'affaccia') {
+        // un giro: aspetta nascosto, sbuca dal bordo, resta un po' guardandosi intorno, si ritira
+        const H = cont.clientHeight;
+        if (!o.giro || now > o.giro.fine) {
+          const lati = o.lati || ['sinistra', 'destra', 'alto'];
+          // dall'alto solo ai lati del titolo; dai lati nella fascia centrale; mai addosso a un altro omino
+          const altri = vivi.filter(v => v !== o && v.stato === 'affaccia' && v.giro && now < v.giro.fine + 800);
+          let lato, pos;
+          for (let k = 0; k < 12; k++) {
+            lato = lati[Math.floor(Math.random() * lati.length)];
+            pos = lato === 'alto' ? (Math.random() < .5 ? .05 + Math.random() * .2 : .75 + Math.random() * .2) * W : (.22 + Math.random() * .6) * H;
+            if (!altri.some(v => v.giro.lato === lato && Math.abs(v.giro.pos - pos) < 230)) break;
+          }
+          const attesa = o.giro ? 1500 + Math.random() * 4500 : Math.random() * 5000, dur = 5200 + Math.random() * 2600;
+          o.giro = { lato, pos, t0: now + attesa, dur, fine: now + attesa + dur };
+        }
+        const G = o.giro, D = 168 * s;   // dal petto alla cima del cappello
+        if (now < G.t0) { o.affT = 'translate(-9999 -9999)'; }
+        else {
+          const el2 = (now - G.t0) / G.dur, up = el2 < .15 ? el2 / .15 : el2 < .82 ? 1 : Math.max(0, 1 - (el2 - .82) / .15);
+          const e = 1 - Math.pow(1 - up, 3), dentro = -D * (1 - e);
+          const ang = G.lato === 'sinistra' ? 90 : G.lato === 'destra' ? -90 : 180;
+          const X = G.lato === 'sinistra' ? dentro : G.lato === 'destra' ? W - dentro : G.pos;
+          const Y = G.lato === 'alto' ? dentro : G.pos;
+          o.affT = `translate(${X.toFixed(1)} ${Y.toFixed(1)}) rotate(${ang}) scale(${s}) translate(-60 -150)`;
+        }
+        // mani appoggiate al bordo, testa che si guarda intorno
+        a.bS = 78; a.aS = -42; a.bD = -78; a.aD = 42;
+        a.head = 14 * Math.sin(t * 1.6 + o.f); a.pom = 28 * Math.sin(t * 5 + o.f); a.bust = 3 * Math.sin(t * 1.6 + o.f);
+      }
       else if (o.stato === 'passeggia') { // tv: avanti e indietro
         o.x += o.dir * o.vel / 60; cammina(); if (o.x > W - 140 * s) o.dir = -1; if (o.x < 10) o.dir = 1;
       }
@@ -362,10 +394,10 @@ function crea(cont, opz) {
       P.stelle.style.display = (o.stato === 'stordito' || o.stato === 'colpito') ? '' : 'none';
       const specchio = (o.stato === 'cammina' || o.stato === 'passeggia') && o.dir < 0 ? -1 : 1;
       const yy = baseY + o.y;
-      o.g.setAttribute('transform', `translate(${o.x.toFixed(1)} ${yy.toFixed(1)}) scale(${s})`);
+      o.g.setAttribute('transform', o.stato === 'affaccia' ? o.affT : `translate(${o.x.toFixed(1)} ${yy.toFixed(1)}) scale(${s})`);
       const pivotY = ['preso', 'vola'].includes(o.stato) ? 55 : 262;
       P.tutto.setAttribute('transform', `translate(0 ${a.bob.toFixed(1)}) rotate(${rot.toFixed(1)} 60 ${pivotY}) translate(60 262) scale(${(specchio * (2 - sq)).toFixed(3)} ${sq.toFixed(3)}) translate(-60 -262)`);
-      P.ombra.setAttribute('opacity', (['preso', 'vola', 'sbuca'].includes(o.stato) ? 0 : .5).toString());
+      P.ombra.setAttribute('opacity', (['preso', 'vola', 'sbuca', 'affaccia'].includes(o.stato) ? 0 : .5).toString());
       R(P.busto, a.bust, 60, 176); R(P.gS, a.gS, 46, 172); R(P.gD, a.gD, 74, 172); R(P.sS, a.sS, 46, 206); R(P.sD, a.sD, 74, 206);
       R(P.bS, a.bS, 30, 112); R(P.bD, a.bD, 90, 112); R(P.aS, a.aS, 31, 150); R(P.aD, a.aD, 89, 150); R(P.testa, a.head, 60, 96); R(P.pom, a.pom, 110, 28);
       if (o.fum) { const bb = P.testa.getBoundingClientRect(); o.fum.style.left = ((bb.left + bb.width / 2 - cb.left) / kk) + 'px'; o.fum.style.top = ((bb.top - cb.top) / kk - 4) + 'px'; }
@@ -390,6 +422,7 @@ function crea(cont, opz) {
         const o = nuovo(p, { stato: v.fa, fa: v.fa, dir: Math.random() < .5 ? 1 : -1, vel: 40 + Math.random() * 25 });
         o.x = (v.x == null ? Math.random() * (cont.clientWidth - 120 * o.s) : v.x - 60 * o.s);
         if (v.scala) o.s = v.scala * (p.bimbo ? .72 : 1);
+        if (v.lati) o.lati = v.lati;
         o.x = (v.x == null ? 20 + Math.random() * (cont.clientWidth - 160 * o.s) : v.x - 60 * o.s); o.xOrig = o.x;
       });
     },

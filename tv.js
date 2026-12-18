@@ -398,7 +398,8 @@ function candidatiCheScorrono() {
       ${nota ? `<div style="font-size:12px;font-weight:800;color:var(--mute);margin-top:-4px">${nota}</div>` : ''}</div>`;
   };
   return `<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px 10px;max-width:1180px;margin:26px auto 0">${qui.map(voce).join('')}</div>
-    <div style="margin-top:10px;font-size:15px;font-weight:800;color:var(--mute)"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:rgba(80,200,120,.75);color:#fff;font-size:12px;vertical-align:-4px;margin-right:6px">✓</span>ha già votato<span style="margin:0 14px;opacity:.5">·</span>i bimbi (tondo più piccolo) non votano, ma ricevono le stelle dagli adulti${pagine > 1 ? ` · ${pg + 1} / ${pagine}` : ''}</div>`;
+    <div style="margin-top:10px;font-size:15px;font-weight:800;color:var(--mute)"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:rgba(80,200,120,.75);color:#fff;font-size:12px;vertical-align:-4px;margin-right:6px">✓</span>ha già votato<span style="margin:0 14px;opacity:.5">·</span>i bimbi non votano, ma ricevono le stelle dagli adulti${pagine > 1 ? ` · ${pg + 1} / ${pagine}` : ''}</div>
+    ${tutti.some(p => p.presente && p.senza_pigiama) ? '<div style="margin-top:4px;font-size:15px;font-weight:800;color:var(--mute)">chi è senza pigiama non può essere votato, ma può votare gli altri</div>' : ''}`;
 }
 // prima parte (pegni e bimbi) avviata dalla regia prima della premiazione, anche a votazioni aperte
 function inPrima() { const tv = T.serata.tv || {}; return !!(tv.prima && tv.steps); }
@@ -940,7 +941,10 @@ function scenaOmini() {
   if (['iscrizioni', 'attesa', 'pronostici', 'votazioni', 'votazioni_chiuse'].includes(f) && !inPrima()) {
     const base = presenti.length ? presenti : conFaccia;
     chiave += '|' + base.map(p => p.id).join(',');
-    lista = sorteggio(base, 7).map(p => ({ id: p.id, fa: 'passeggia', scala: .42 }));
+    // nelle votazioni la parte bassa resta libera: gli omini sbucano dai lati e dall'alto
+    lista = f === 'votazioni'
+      ? sorteggio(base, 4).map(p => ({ id: p.id, fa: 'affaccia', scala: .62 }))
+      : sorteggio(base, 7).map(p => ({ id: p.id, fa: 'passeggia', scala: .42 }));
   } else if (s) {
     chiave += '|' + tv.i + '|' + (T.rivelato ? 1 : 0) + '|' + (T.sp ? T.sp.id : '');
     const ha = id => conFaccia.some(p => p.id === id);
