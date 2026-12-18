@@ -375,15 +375,27 @@ function vistaAccoglienza() {
     ${luci()}`;
 }
 function vistaProgressi(titolo, n, tot, extra) {
-  return `<div class="c"><div class="t in" style="font-size:84px">${titolo}</div>
-    <div class="s in2" style="margin:26px 0 14px">${esc(extra)} ${n}/${tot}</div><div class="bar in2"><i style="width:${tot ? n / tot * 100 : 0}%"></i></div>
+  const griglia = T.serata.fase === 'votazioni';
+  return `<div class="c" ${griglia ? 'style="justify-content:flex-start;padding-top:34px"' : ''}><div class="t in" style="font-size:${griglia ? 66 : 84}px">${titolo}</div>
+    <div class="s in2" style="margin:${griglia ? '12px 0 10px' : '26px 0 14px'}">${esc(extra)} ${n}/${tot}</div><div class="bar in2"><i style="width:${tot ? n / tot * 100 : 0}%"></i></div>
     ${T.serata.fase === 'votazioni' ? candidatiCheScorrono() : ''}</div>${luci()}`;
 }
 function candidatiCheScorrono() {
-  const g = T.persone.filter(p => p.presente && !p.senza_pigiama);
-  if (!g.length) return '';
-  const blocco = g.map(p => `<div style="display:flex;flex-direction:column;align-items:center;gap:8px;width:120px">${av(p, 96)}<div style="font-weight:800;font-size:19px">${esc(nome(p))}</div></div>`).join('');
-  return `<div style="width:100%;overflow:hidden;margin-top:40px"><div class="scorri" style="width:max-content">${blocco}${blocco}</div></div>`;
+  // tutti gli invitati, famiglia per famiglia: si possono votare quelli arrivati e in pigiama;
+  // gli altri si vedono più tenui. Se sono più di 24, scorrono a pagine ogni 10 secondi.
+  const ordineFam = new Map((T.famiglie || []).map((f, i) => [f.id, i]));
+  const tutti = [...T.persone].sort((a, b) => (ordineFam.get(a.famiglia_id) ?? 99) - (ordineFam.get(b.famiglia_id) ?? 99) || (a.tipo === b.tipo ? 0 : a.tipo === 'adulto' ? -1 : 1));
+  if (!tutti.length) return '';
+  const PER = 24, pagine = Math.ceil(tutti.length / PER), pg = pagine > 1 ? Math.floor(Date.now() / 10000) % pagine : 0;
+  const qui = tutti.slice(pg * PER, pg * PER + PER), dim = qui.length > 16 ? 78 : 96;
+  const voce = (p, i) => {
+    const ok = p.presente && !p.senza_pigiama, nota = !p.presente ? 'in arrivo' : (p.senza_pigiama ? 'senza pigiama' : '');
+    return `<div class="gpop" style="animation-delay:${(i * .07).toFixed(2)}s;display:flex;flex-direction:column;align-items:center;gap:5px;width:${dim + 30}px;opacity:${ok ? 1 : .42}">
+      ${av(p, dim)}<div style="font-weight:800;font-size:${dim > 80 ? 19 : 17}px;line-height:1.1;white-space:nowrap;max-width:${dim + 30}px;overflow:hidden;text-overflow:ellipsis">${esc(nome(p))}</div>
+      ${nota ? `<div style="font-size:12px;font-weight:800;color:var(--mute);margin-top:-4px">${nota}</div>` : ''}</div>`;
+  };
+  return `<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px 10px;max-width:1180px;margin:26px auto 0">${qui.map(voce).join('')}</div>
+    ${pagine > 1 ? `<div style="margin-top:8px;font-size:14px;font-weight:800;color:var(--mute)">${pg + 1} / ${pagine}</div>` : ''}`;
 }
 // prima parte (pegni e bimbi) avviata dalla regia prima della premiazione, anche a votazioni aperte
 function inPrima() { const tv = T.serata.tv || {}; return !!(tv.prima && tv.steps); }

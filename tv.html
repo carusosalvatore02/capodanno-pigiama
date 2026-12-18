@@ -55,6 +55,8 @@ table.cl .n{text-align:right}
 .pulse{animation:pulse 1s infinite}
 @keyframes pulse{50%{transform:scale(1.06)}}
 .scorri{display:flex;gap:26px;animation:scorri 40s linear infinite}
+.gpop{animation:gpop .55s cubic-bezier(.2,1.3,.3,1) both}
+@keyframes gpop{from{opacity:0;transform:translateY(18px) scale(.6)}}
 @keyframes scorri{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 #cd{position:absolute;inset:0;background:#0B1030;display:none;align-items:center;justify-content:center;flex-direction:column;z-index:20;text-align:center}
 #confetti{position:fixed;inset:0;pointer-events:none;z-index:30}
@@ -69,7 +71,7 @@ table.cl .n{text-align:right}
 input.txt{padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,246,229,.06);min-width:300px;font-size:18px;text-align:center}
 .err{color:var(--bad);font-weight:700}
 .karaoke a{color:#1B2346;background:var(--acc);text-decoration:none;border-radius:16px;padding:16px 28px;font-weight:800;font-size:28px;display:inline-block}
-@media (prefers-reduced-motion:reduce){.in,.in2,.in3,.pop,.pulse,.scorri,.lights i{animation:none}}
+@media (prefers-reduced-motion:reduce){.in,.in2,.in3,.pop,.gpop,.pulse,.scorri,.lights i{animation:none}}
 
 /* dichiarazione d'amore */
 #stage::before{content:'';position:absolute;inset:0;z-index:0;opacity:0;transition:opacity 1.4s ease;pointer-events:none;
