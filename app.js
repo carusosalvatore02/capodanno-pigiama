@@ -637,7 +637,7 @@ function testata(dx) {
 function togliAvvio() {
   const a = document.getElementById('avvio'); if (!a || a.dataset.via) return;
   a.dataset.via = '1';
-  setTimeout(() => { a.classList.add('via'); setTimeout(() => a.remove(), 600); }, Math.max(0, 3000 - performance.now()));
+  setTimeout(() => { a.classList.add('via'); setTimeout(() => a.remove(), 600); }, Math.max(0, (window.__avvioMs || 3000) - performance.now()));
 }
 function render() {
   if (S.screen !== 'loading') togliAvvio();

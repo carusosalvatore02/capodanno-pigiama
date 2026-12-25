@@ -37,7 +37,7 @@
 #avvio .testo .t span{opacity:0;animation:entra .6s .7s cubic-bezier(0.23,1,0.32,1) forwards}
 #avvio .testo .s{margin-top:12px;font-weight:700;font-size:14px;color:#C9C6D6;opacity:0;animation:entra .6s .9s cubic-bezier(0.23,1,0.32,1) forwards}
 #avvio .barra{position:absolute;left:50%;bottom:calc(48px + env(safe-area-inset-bottom,0px));width:120px;height:4px;margin-left:-60px;border-radius:2px;background:rgba(255,246,229,.12);overflow:hidden;opacity:0;animation:entra .5s 1s ease-out forwards}
-#avvio .barra i{display:block;height:100%;width:100%;border-radius:2px;background:#FFC857;transform:scaleX(0);transform-origin:left;animation:riempi 2.4s .6s cubic-bezier(0.77,0,0.175,1) forwards}
+#avvio .barra i{display:block;height:100%;width:100%;border-radius:2px;background:#FFC857;transform:scaleX(0);transform-origin:left;animation:riempi 6.4s .6s cubic-bezier(0.77,0,0.175,1) forwards}
 @keyframes respiro{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-6px) rotate(-3deg)}}
 @keyframes cappello{0%,100%{transform:rotate(0)}50%{transform:rotate(4deg)}}
 @keyframes alone{0%,100%{opacity:.35;transform:scale(.92)}50%{opacity:1;transform:scale(1.04)}}
@@ -48,7 +48,7 @@
 @media (prefers-reduced-motion:reduce){
   #avvio .respiro,#avvio .cappello,#avvio .alone,#avvio .z,#avvio .st{animation:none}
   #avvio .testo .t,#avvio .testo .t span,#avvio .testo .s,#avvio .barra{animation-name:dissolvi}
-  #avvio .barra i{animation-duration:2.4s}
+  #avvio .barra i{animation-duration:6.4s}
 }
 @keyframes dissolvi{from{opacity:0}to{opacity:1}}
 :root{
@@ -249,6 +249,13 @@ body{background:radial-gradient(120% 60% at 50% -10%,#2B3A78 0%,rgba(27,35,70,0)
   <div class="testo"><div class="t">Capodanno<span>in Pigiama!</span></div><div class="s">31 dicembre · a casa Caruso</div></div>
   <div class="barra"><i></i></div>
 </div>
+<script>
+// 7 secondi la prima volta del giorno, 3 secondi le volte successive
+(function(){var oggi=new Date().toDateString(),lunga=true;
+try{lunga=localStorage.getItem('pigiama-avvio')!==oggi;localStorage.setItem('pigiama-avvio',oggi);}catch(e){}
+window.__avvioMs=lunga?7000:3000;
+var b=document.querySelector('#avvio .barra i');if(b)b.style.animationDuration=(window.__avvioMs/1000-.6)+'s';})();
+</script>
 <div id="app"><div class="center"><div class="spinner"></div></div></div>
 <script src="cielo.js"></script>
 <div id="omini" style="position:fixed;inset:0;pointer-events:none;z-index:45;overflow:hidden"></div>
