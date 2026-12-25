@@ -16,9 +16,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
-#avvio{position:fixed;inset:0;z-index:100;background:radial-gradient(120% 80% at 50% 30%,#2A3670 0%,#1B2346 60%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .45s ease,visibility .45s;overflow:hidden}
+#avvio{position:fixed;inset:0;z-index:100;background:#1B2346;transition:opacity .45s ease,visibility .45s;overflow:hidden}
 #avvio.via{opacity:0;visibility:hidden}
-#avvio .scena{position:relative;width:200px;height:200px}
+#avvio .scena{position:absolute;left:50%;top:50%;width:200px;height:200px;margin:-100px 0 0 -100px}
+#avvio h1,#avvio .pallini{position:absolute;left:0;right:0;text-align:center;justify-content:center}
+#avvio h1{top:calc(50% + 118px)}
+#avvio .pallini{top:calc(50% + 168px)}
 #avvio .luna{position:absolute;inset:0;transform-origin:50% 78%;animation:dondola 2.6s ease-in-out infinite}
 #avvio .z{position:absolute;font-family:'Fredoka',system-ui,sans-serif;font-weight:700;color:#FFF6E5;opacity:0;animation:zeta 2.4s ease-out infinite}
 #avvio .z1{left:132px;top:70px;font-size:18px}
@@ -236,9 +239,8 @@ body{background:radial-gradient(120% 60% at 50% -10%,#2B3A78 0%,rgba(27,35,70,0)
   <div class="scena">
     <i class="st" style="left:18px;top:30px"></i><i class="st" style="left:176px;top:150px;animation-delay:.5s"></i><i class="st" style="left:30px;top:160px;animation-delay:1s"></i><i class="st" style="left:96px;top:6px;animation-delay:1.3s"></i><i class="st" style="left:186px;top:22px;animation-delay:.8s"></i>
     <svg class="luna" viewBox="0 0 200 200" width="200" height="200" aria-hidden="true">
-      <defs><mask id="mz"><rect width="200" height="200" fill="#fff"/><circle cx="128" cy="92" r="58" fill="#000"/></mask>
-      <linearGradient id="gl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE08A"/><stop offset="1" stop-color="#F6B93B"/></linearGradient></defs>
-      <circle cx="100" cy="112" r="62" fill="url(#gl)" mask="url(#mz)"/>
+      <defs><linearGradient id="gl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE08A"/><stop offset="1" stop-color="#F6B93B"/></linearGradient></defs>
+      <path d="M86.5 51.5A62 62 0 1 0 152.9 144.4A58 58 0 0 1 86.5 51.5Z" fill="url(#gl)"/>
       <path d="M58 118q8 6 16 0" fill="none" stroke="#7A4A1E" stroke-width="3.2" stroke-linecap="round"/>
       <ellipse cx="62" cy="132" rx="8" ry="5" fill="#FF9EB1" opacity=".75"/>
       <path d="M52 86q22-46 70-22l-6 12q-34-12-58 18z" fill="#E8414E"/>
