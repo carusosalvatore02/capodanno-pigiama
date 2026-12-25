@@ -88,7 +88,9 @@ function apri(opz) {
     const el = document.createElement('div'); el.className = 'vz'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
     document.body.appendChild(el);
     let stream = null;
-    const chiudi = val => { if (stream) stream.getTracks().forEach(t => t.stop()); el.remove(); risolvi(val); };
+    const chiudi = val => { if (stream) stream.getTracks().forEach(t => t.stop()); el.remove(); risolvi(val); if (window.allineaNav) window.allineaNav(); };
+    el._chiudi = () => chiudi(null);
+    if (window.allineaNav) window.allineaNav();
     const titolo = opz.titolo || 'Il tuo viso';
 
     // ---------------------------------------------------- fotocamera

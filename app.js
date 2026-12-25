@@ -54,11 +54,11 @@ function erroreLeggibile(e) {
   if (m === '[object Event]' || m === '[object Object]') return 'Qualcosa è andato storto. Riprova.';
   if (/row-level security/i.test(m)) return 'Operazione non permessa.';
   if (/rate limit|too many/i.test(m)) return 'Troppi tentativi: aspetta un minuto e riprova.';
-  if (/invalid login credentials/i.test(m)) return 'Email o PIN sbagliati. Se è la prima volta, scegli "Prima volta".';
+  if (/invalid login credentials/i.test(m)) return 'Nome utente o PIN sbagliati. Controlla il messaggio che ti ha mandato ' + (C.ORGANIZZATORE || 'Salvatore') + '.';
   if (/already registered|already been registered|user_already_exists/i.test(m)) return 'Questa email è già registrata: scegli "Ho già un account".';
   if (/password should be|weak_password|password.*characters/i.test(m)) return 'Il PIN deve avere 6 cifre.';
   if (/NotAllowedError|not allowed|aborted|cancel/i.test(m)) return 'Operazione annullata.';
-  if (/passkey|webauthn|credential/i.test(m)) return 'Face ID / impronta non disponibile: entra con email e PIN.';
+  if (/passkey|webauthn|credential/i.test(m)) return 'Face ID / impronta non disponibile: entra con nome utente e PIN.';
   if (/not authorized|email address not authorized/i.test(m)) return 'L\'invio delle email non è ancora attivo: avvisa ' + (C.ORGANIZZATORE || 'l\'organizzatore') + '.';
   if (/failed to fetch|network/i.test(m)) return 'Connessione assente. Controlla la rete e riprova.';
   return m || 'Qualcosa è andato storto. Riprova.';
@@ -171,9 +171,12 @@ async function scaricaFile(x) {
   const d = await q(sb.storage.from(x.b).createSignedUrl(x.path, 60 * 60, { download: nomeFile(x) }));
   const l = document.createElement('a'); l.href = d.signedUrl; l.target = '_blank'; l.rel = 'noopener'; document.body.appendChild(l); l.click(); l.remove();
 }
+const puoEliminare = x => !!(x && S.me && (S.me.is_admin || x.autore_id === S.me.id));
 async function eliminaRicordo(x) {
-  await q(sb.from('ricordi').delete().eq('id', x.id));
-  try { await sb.storage.from('ricordi').remove([...new Set([x.path, x.anteprima, x.vista].filter(Boolean))]); } catch (e) { /* non bloccante */ }
+  const tab = x.b === 'selfie' ? 'selfie' : 'ricordi';
+  const tolte = await q(sb.from(tab).delete().eq('id', x.id).select('id'));
+  if (!tolte || !tolte.length) throw new Error('Non hai il permesso di eliminare questa foto.');
+  try { await sb.storage.from(x.b).remove([...new Set([x.path, x.anteprima, x.vista].filter(Boolean))]); } catch (e) { /* non bloccante */ }
   S.galleria = (S.galleria || []).filter(y => y.k !== x.k);
 }
 
@@ -392,7 +395,7 @@ function leggiLogin() {
 async function entra() {
   const L = S.login, d = leggiLogin();
   L.err = '';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) { L.err = L.step === 'nuovo' ? 'Scrivi un indirizzo email valido.' : 'Scrivi il nome utente (es. mario.rossi) o la tua email.'; return render(); }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) { L.err = L.step === 'nuovo' ? 'Scrivi un indirizzo email valido.' : 'Scrivi il nome utente (es. mario.rossi).'; return render(); }
   if (d.pin.length !== 6) { L.err = 'Il PIN deve avere 6 cifre.'; return render(); }
   if (L.step === 'nuovo' && d.pin !== d.pin2) { L.err = 'I due PIN non coincidono.'; return render(); }
   L.busy = true; render();
@@ -631,7 +634,13 @@ function testata(dx) {
   return `<div class="head"><div class="logo">${ICONE.luna.replace('class="moon"', '')}<div>Capodanno <span>in Pigiama</span></div></div>${dx || ''}</div>`;
 }
 
+function togliAvvio() {
+  const a = document.getElementById('avvio'); if (!a || a.dataset.via) return;
+  a.dataset.via = '1';
+  setTimeout(() => { a.classList.add('via'); setTimeout(() => a.remove(), 600); }, Math.max(0, 1600 - performance.now()));
+}
 function render() {
+  if (S.screen !== 'loading') togliAvvio();
   const attivo = document.activeElement && document.activeElement.id;
   let h = '';
   switch (S.screen) {
@@ -652,6 +661,7 @@ function render() {
   const sh = app.querySelector('.sheet'), ov = app.querySelector('.overlay');
   if (sh) { if (render.sheet === S.sheet) { sh.style.animation = 'none'; ov.style.animation = 'none'; } render.sheet = S.sheet; } else render.sheet = null;
   if (sb) aggiornaOmini(false);
+  allineaNav();
   if (attivo) { const el = document.getElementById(attivo); if (el && el.tagName === 'INPUT') { el.focus(); try { const v = el.value; el.value = ''; el.value = v; } catch (e) { /* number */ } } }
 }
 
@@ -660,20 +670,21 @@ function vistaConfig() {
 }
 
 function vistaLogin() {
-  const L = S.login, nuovo = L.step === 'nuovo';
+  // gli account li crea l'organizzatore: niente registrazione, solo nome utente e PIN
+  const L = S.login; L.step = 'accedi';
+  const org = esc(C.ORGANIZZATORE || 'Salvatore');
   const corpo = `
-    ${PASSKEY_OK && !nuovo ? `<button class="btn full" data-a="passkey" ${L.busy ? 'disabled' : ''}>Entra con Face ID / impronta</button>
-      <p class="tiny mute" style="text-align:center">Funziona se l'hai attivato su questo telefono. Altrimenti usa email e PIN.</p>` : ''}
-    <div class="seg"><button class="${!nuovo ? 'on' : ''}" data-a="logintab" data-v="accedi">Ho già un account</button><button class="${nuovo ? 'on' : ''}" data-a="logintab" data-v="nuovo">Prima volta</button></div>
-    ${nuovo ? '<p class="small mute">Scegli un PIN di 6 cifre facile da ricordare: ti servirà per entrare da un altro telefono.</p>' : ''}
-    <div class="field"><label for="email">${nuovo ? 'La tua email' : 'Nome utente o email'}</label>
-      <input id="email" type="${nuovo ? 'email' : 'text'}" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(L.email)}" placeholder="${nuovo ? 'nome@email.it' : 'es. mario.rossi'}"></div>
-    <div class="field"><label for="pin">${nuovo ? 'Scegli un PIN di 6 cifre' : 'Il tuo PIN'}</label>
-      <input id="pin" class="otp" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="${nuovo ? 'new-password' : 'current-password'}" placeholder="••••••"></div>
-    ${nuovo ? `<div class="field"><label for="pin2">Ripeti il PIN</label><input id="pin2" class="otp" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" placeholder="••••••"></div>` : ''}
+    <h3 style="margin:0">Entra nella festa</h3>
+    <p class="small mute">Scrivi il nome utente e il PIN che ti ha mandato ${org}.</p>
+    ${PASSKEY_OK ? `<button class="btn full" data-a="passkey" ${L.busy ? 'disabled' : ''}>Entra con Face ID / impronta</button>
+      <p class="tiny mute" style="text-align:center">Funziona se l'hai attivato su questo telefono. Altrimenti usa nome utente e PIN.</p>` : ''}
+    <div class="field"><label for="email">Nome utente</label>
+      <input id="email" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(L.email)}" placeholder="es. mario.rossi"></div>
+    <div class="field"><label for="pin">PIN</label>
+      <input id="pin" class="otp" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="current-password" placeholder="••••••"></div>
     ${L.err ? `<div class="err" role="alert">${esc(L.err)}</div>` : ''}
-    <button class="btn ${PASSKEY_OK && !nuovo ? 'ghost' : ''} full" data-a="entra" ${L.busy ? 'disabled' : ''}>${L.busy ? 'Un attimo…' : nuovo ? 'Crea il mio accesso' : 'Entra'}</button>
-    ${!nuovo ? `<p class="tiny mute">PIN dimenticato? Chiedi a ${esc(C.ORGANIZZATORE || 'Salvatore')}: te lo reimposta in un attimo.</p>` : ''}`;
+    <button class="btn ${PASSKEY_OK ? 'ghost' : ''} full" data-a="entra" ${L.busy ? 'disabled' : ''}>${L.busy ? 'Un attimo…' : 'Entra'}</button>
+    <p class="tiny mute">Non hai il nome utente o hai dimenticato il PIN? Chiedi a ${org}: te lo manda in un attimo.</p>`;
   return `${testata()}<div class="body in">
     <div class="hero">${ICONE.luna}<div class="t">Capodanno<br><span style="color:var(--acc)">in Pigiama!</span></div>
       <p class="mute" style="margin-top:8px">31 dicembre · a casa Caruso</p></div>
@@ -796,9 +807,9 @@ function vistaMain() {
 }
 function cardPasskey(compatta) {
   if (!PASSKEY_OK) return '';
-  if (S.passkey) return compatta ? '' : `<div class="card row"><span class="grow"><b>Face ID / impronta attivo</b><div class="tiny mute">Su un altro telefono puoi entrare anche con email e PIN.</div></span><button class="chip" data-a="attivapasskey">Aggiungi questo telefono</button></div>`;
+  if (S.passkey) return compatta ? '' : `<div class="card row"><span class="grow"><b>Face ID / impronta attivo</b><div class="tiny mute">Su un altro telefono puoi entrare anche con nome utente e PIN.</div></span><button class="chip" data-a="attivapasskey">Aggiungi questo telefono</button></div>`;
   if (compatta && passkeyRifiutata()) return '';
-  return `<div class="card col"><h3>Entra con Face ID o impronta</h3><p class="small mute">Attivalo ora: la prossima volta entri senza scrivere email e PIN.</p>
+  return `<div class="card col"><h3>Entra con Face ID o impronta</h3><p class="small mute">Attivalo ora: la prossima volta entri senza scrivere nome utente e PIN.</p>
     <button class="btn full" data-a="attivapasskey">Attiva Face ID / impronta</button>${compatta ? '<button class="btn ghost full" data-a="nopasskey">Non ora</button>' : ''}</div>`;
 }
 function cardAuguri() {
@@ -880,7 +891,7 @@ function vistaGalleria(s) {
   if (!s.righe) return `${tit}<div class="center" style="padding:30px"><div class="spinner"></div></div>`;
   const x = s.apri && s.righe.find(y => y.k === s.apri);
   if (x) {
-    const mio = x.b === 'ricordi' && (x.autore_id === S.me.id || S.me.is_admin), a = (S.g && S.g.tutti || []).find(p => p.id === x.autore_id) || (S.adm && S.adm.persone || []).find(p => p.id === x.autore_id);
+    const mio = puoEliminare(x), a = (S.g && S.g.tutti || []).find(p => p.id === x.autore_id) || (S.adm && S.adm.persone || []).find(p => p.id === x.autore_id);
     const u = S.galUrl[chiaveFile(x.b, x.vista || x.path)];
     return `${tit}${a ? `<p class="small mute">di ${esc(nomeVisto(a))}</p>` : ''}
       ${x.tipo === 'video' ? `<video src="${esc(u || '')}" poster="${esc(urlAnteprima(x) || '')}" controls playsinline preload="metadata" style="width:100%;max-height:60vh;border-radius:16px;background:#000"></video>`
@@ -890,8 +901,20 @@ function vistaGalleria(s) {
       <button class="btn ghost full" data-a="galindietro">Tutte le foto e i video</button>`;
   }
   const nf = s.righe.filter(y => y.tipo === 'foto').length, nv = s.righe.length - nf;
-  return `${tit}<p class="small mute">${s.righe.length ? `${nf} foto${nv ? ` e ${nv} video` : ''}. Tocca per aprire e scaricare.` : 'Ancora niente: carica la prima!'}</p>
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${s.righe.map(y => `<button data-a="galapri" data-v="${esc(y.k)}" style="position:relative;padding:0;border:0;background:var(--bg2);border-radius:10px;overflow:hidden;aspect-ratio:3/4">${urlAnteprima(y) ? `<img src="${esc(urlAnteprima(y))}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">` : '<span style="font-size:26px">🎬</span>'}${y.tipo === 'video' ? '<b style="position:absolute;right:6px;bottom:6px;background:rgba(11,16,48,.7);color:#fff;border-radius:999px;width:26px;height:26px;display:grid;place-items:center;font-size:12px">▶</b>' : ''}</button>`).join('')}</div>`;
+  const elim = s.righe.filter(puoEliminare), sel = s.sel || null, nSel = sel ? Object.keys(sel).length : 0;
+  const cella = y => {
+    const scelto = sel && sel[y.k], bloccata = sel && !puoEliminare(y);
+    return `<button data-a="${sel ? 'galsel' : 'galapri'}" data-v="${esc(y.k)}" ${bloccata ? 'disabled' : ''} style="position:relative;padding:0;border:0;background:var(--bg2);border-radius:10px;overflow:hidden;aspect-ratio:3/4;${bloccata ? 'opacity:.35' : ''}${scelto ? 'outline:3px solid var(--pink);outline-offset:-3px' : ''}">${urlAnteprima(y) ? `<img src="${esc(urlAnteprima(y))}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">` : '<span style="font-size:26px">🎬</span>'}${y.tipo === 'video' ? '<b style="position:absolute;right:6px;bottom:6px;background:rgba(11,16,48,.7);color:#fff;border-radius:999px;width:26px;height:26px;display:grid;place-items:center;font-size:12px">▶</b>' : ''}${sel && !bloccata ? `<b style="position:absolute;left:6px;top:6px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:15px;border:2px solid #fff;background:${scelto ? 'var(--pink)' : 'rgba(11,16,48,.45)'};color:#1B2346">${scelto ? '✓' : ''}</b>` : ''}</button>`;
+  };
+  const testa = sel
+    ? `<p class="small mute">Tocca le foto e i video da eliminare${S.me.is_admin ? '' : ' (solo quelli caricati da te)'}.</p>`
+    : `<p class="small mute">${s.righe.length ? `${nf} foto${nv ? ` e ${nv} video` : ''}. Tocca per aprire e scaricare.` : 'Ancora niente: carica la prima!'}</p>
+       ${elim.length ? `<button class="btn ghost full" data-a="galselon" style="color:var(--pink)">Elimina foto o video…</button>` : ''}`;
+  const piede = sel ? `<div class="row" style="position:sticky;bottom:-20px;background:var(--bg);padding:10px 0;gap:8px">
+      <button class="btn ghost grow" data-a="galseloff">Annulla</button>
+      <button class="btn grow" data-a="galselelimina" ${nSel && !s.busy ? '' : 'disabled'} style="background:var(--pink);color:#1B2346">${s.busy ? 'Elimino…' : s.confermaSel ? `Sicuro? Tocca per eliminare ${nSel}` : `Elimina ${nSel || ''}`}</button></div>` : '';
+  return `${tit}${testa}
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${s.righe.map(cella).join('')}</div>${piede}`;
 }
 function vistaSheet() {
   const s = S.sheet;
@@ -1752,7 +1775,7 @@ async function azioneAdmin(a, v, el) {
   const A = S.adm, s = S.sheet;
   const rs = await azioneShow(a, v, el); if (rs) return rs;
   switch (a) {
-    case 'adcrushow': S.tab = 'admin'; A.sez = 'show'; await controllaPareggio(); window.scrollTo(0, 0); return true;
+    case 'adcrushow': S.tabPrima = 'cruscotto'; S.tab = 'admin'; A.sez = 'show'; await controllaPareggio(); window.scrollTo(0, 0); return true;
     case 'adsez': A.sez = v; A.confermaFoto = false; if (v === 'fasi') aggiornaAvanzamento(true); if (v === 'show') await controllaPareggio(); return true;
     case 'adpres': { const p = personaDi(v); await aggiornaPersona(v, p.presente ? { presente: false, senza_pigiama: false } : { presente: true }); return true; }
     case 'adsenza': { const p = personaDi(v); await aggiornaPersona(v, p.senza_pigiama ? { senza_pigiama: false } : { senza_pigiama: true, presente: true }); return true; }
@@ -2032,7 +2055,7 @@ document.addEventListener('click', async e => {
       case 'nopasskey': try { localStorage.setItem('pigiama-passkey-no-' + S.session.user.id, '1'); } catch (err) { /* niente */ } break;
       case 'esci': return esci();
       case 'tab':
-        S.tab = v; S.sheet = null; window.scrollTo(0, 0);
+        S.tab = v; S.tabPrima = null; S.sheet = null; window.scrollTo(0, 0);
         if (v === 'admin' || v === 'cruscotto') { render(); await caricaAdmin(); avviaPolling(); if (v === 'cruscotto') await controllaPareggio(); }
         break;
 
@@ -2090,6 +2113,25 @@ document.addEventListener('click', async e => {
         const x = (S.galleria || []).find(y => y.k === v); if (!x || !S.sheet) break;
         if (S.sheet.conferma !== v) { S.sheet.conferma = v; break; }
         try { await eliminaRicordo(x); S.sheet.righe = S.galleria; S.sheet.apri = null; toast('Eliminato'); } catch (err) { toast(erroreLeggibile(err)); }
+        break;
+      }
+      case 'galselon': if (S.sheet) { S.sheet.sel = {}; S.sheet.confermaSel = false; } break;
+      case 'galseloff': if (S.sheet) { S.sheet.sel = null; S.sheet.confermaSel = false; } break;
+      case 'galsel': {
+        const s = S.sheet; if (!s || !s.sel) break;
+        const x = (s.righe || []).find(y => y.k === v); if (!puoEliminare(x)) break;
+        if (s.sel[v]) delete s.sel[v]; else s.sel[v] = true; s.confermaSel = false;
+        break;
+      }
+      case 'galselelimina': {
+        const s = S.sheet; if (!s || !s.sel || s.busy) break;
+        const scelti = (S.galleria || []).filter(y => s.sel[y.k]); if (!scelti.length) break;
+        if (!s.confermaSel) { s.confermaSel = true; break; }
+        s.busy = true; render();
+        let ok = 0, err = null;
+        for (const x of scelti) { try { await eliminaRicordo(x); ok++; } catch (e) { err = e; } }
+        s.busy = false; s.sel = null; s.confermaSel = false; s.righe = S.galleria;
+        toast(err ? `${ok ? `Eliminati ${ok}. ` : ''}${erroreLeggibile(err)}` : ok === 1 ? 'Eliminato' : `Eliminati ${ok}`);
         break;
       }
       case 'visocam': await prendiViso(v, { modo: 'camera' }); break;
@@ -2156,6 +2198,50 @@ document.addEventListener('visibilitychange', () => {
       q(sb.from('serata').select('*').eq('id', 1).single()).then(x => { S.serata = x; })
     ]).then(caricaFase).then(render).catch(() => {});
   }
+});
+
+// ================================================================ TASTO INDIETRO DEL TELEFONO
+// Ogni livello aperto (scheda diversa dalla Home, finestra, foto aperta, editor del viso) ha una voce nella
+// cronologia: il tasto indietro chiude il livello più in alto invece di uscire dall'app.
+const NAV = { g: 0, salta: 0, uscita: 0 };
+function livelli() {
+  if (S.screen !== 'main') return 0;
+  let d = 0;
+  if (S.tab !== 'home') d++;
+  if (S.tab === 'admin' && S.tabPrima === 'cruscotto') d++;
+  if (S.sheet) { d++; if (S.sheet.apri || S.sheet.sel) d++; }
+  if (document.querySelector('.vz')) d++;
+  return d;
+}
+function chiudiLivello() {
+  const vz = document.querySelector('.vz');
+  if (vz && vz._chiudi) { vz._chiudi(); return true; }
+  if (S.sheet && S.sheet.apri) { S.sheet.apri = null; S.sheet.conferma = null; return true; }
+  if (S.sheet && S.sheet.sel) { S.sheet.sel = null; S.sheet.confermaSel = false; return true; }
+  if (S.sheet) { S.sheet = null; return true; }
+  if (S.screen !== 'main') return false;
+  if (S.tab === 'admin' && S.tabPrima === 'cruscotto') { S.tabPrima = null; S.tab = 'cruscotto'; window.scrollTo(0, 0); return true; }
+  if (S.tab !== 'home') { S.tab = 'home'; S.tabPrima = null; window.scrollTo(0, 0); return true; }
+  return false;
+}
+function allineaNav() {
+  const d = livelli();
+  if (d > NAV.g) {
+    // una voce per tocco: Chrome ignora le voci aggiunte senza un tocco dell'utente
+    const attivo = !navigator.userActivation || navigator.userActivation.isActive;
+    if (attivo) { try { history.pushState({ pigiama: NAV.g + 1 }, ''); NAV.g++; } catch (e) { /* niente */ } }
+  } else if (d < NAV.g) {
+    const n = NAV.g - d; NAV.g = d; NAV.salta++;
+    try { history.go(-n); } catch (e) { NAV.salta--; }
+  }
+}
+window.allineaNav = allineaNav;
+addEventListener('popstate', () => {
+  if (NAV.salta > 0) { NAV.salta--; return; }
+  NAV.g = Math.max(0, NAV.g - 1);
+  if (chiudiLivello()) { render(); return; }
+  // già sulla Home: il prossimo indietro chiude l'app
+  if (S.screen === 'main' && Date.now() - NAV.uscita > 2500) { NAV.uscita = Date.now(); toast('Premi ancora indietro per uscire'); }
 });
 
 // ================================================================ AVVIO
