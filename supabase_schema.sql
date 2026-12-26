@@ -47,6 +47,7 @@ create table public.persone (
   soprannome     text,
   eta            int,
   titolo_buffo   text,
+  video_premio   text,                 -- bimbi: video da far partire alla premiazione (premiato per ultimo)
   foto_path      text,          -- adulti: viso · bimbi: foto in pigiama
   presente       boolean not null default false,
   senza_pigiama  boolean not null default false,

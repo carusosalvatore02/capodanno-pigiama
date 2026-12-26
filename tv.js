@@ -787,6 +787,21 @@ function caricaYoutube() {
 }
 async function controllaVideo() {
   const tv = T.serata.tv || {}, s = passoCorrente(), pg = pegnoCorrente(s, tv);
+  // video speciale alla premiazione di un bimbo (es. il montaggio per Dolce Attesa), dalla cartella dei video
+  const vs = tv.vspec;
+  if (s && s.k === 'bimbo' && vs && vs.at && vs.pid === s.pid && vs.file && T.videoFinito !== vs.at) {
+    if (T.video && T.video.at === vs.at) { if (T.video.el) { vs.pausa ? T.video.el.pause() : T.video.el.play().catch(() => {}); } return; }
+    const trova = () => T.videoLocali && T.videoLocali[normNome(vs.file)];
+    let fh = trova();
+    if (!fh && T.cartellaHandle) { try { await leggiCartella(T.cartellaHandle); aggiornaStatoCartella(); } catch (e) { console.warn(e); } fh = trova(); }
+    if (T.video && T.video.at === vs.at) return;
+    if (!fh) { avvisoSpotify(T.videoLocali ? 'Nella cartella "' + (T.cartellaNome || '') + '" non c\'è il video "' + vs.file + '"' : 'Collega la cartella dei video karaoke dalla schermata iniziale della TV'); T.videoFinito = vs.at; return; }
+    chiudiVideo(false);
+    T.video = { at: vs.at };
+    aggiornaMusica();
+    suonaVideoLocale(fh, vs.at).catch(e => { avvisoSpotify('Video non leggibile: ' + e.message); chiudiVideo(true); });
+    return;
+  }
   const vuole = pg && pg.supporto === 'karaoke' && tv.karaoke && tv.karaokeAt && T.videoFinito !== tv.karaokeAt
     ? T.brani.find(b => b.id === tv.karaoke) : null;
   if (!vuole) { if (T.video) chiudiVideo(false); return; }

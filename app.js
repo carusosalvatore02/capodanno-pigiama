@@ -1466,7 +1466,9 @@ function sheetAdmin(s) {
     ${sezioneFoto('p', p)}
     <div class="field"><label for="ap-nome">Nome</label><input id="ap-nome" type="text" data-k="nome" value="${esc(s.nome)}"></div>
     ${bimbo ? `<div class="field"><label for="ap-eta">Età</label><input id="ap-eta" type="number" inputmode="numeric" data-k="eta" value="${esc(s.eta)}"></div>
-      <div class="field"><label for="ap-tit">Titolo buffo</label><input id="ap-tit" type="text" data-k="titolo" value="${esc(s.titolo)}"></div>`
+      <div class="field"><label for="ap-tit">Titolo buffo</label><input id="ap-tit" type="text" data-k="titolo" value="${esc(s.titolo)}"></div>
+      <div class="field"><label for="ap-vid">Video alla premiazione (facoltativo)</label><input id="ap-vid" type="text" data-k="video" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(s.video || '')}" placeholder="es. video.mp4">
+        <span class="tiny mute">Nome del file nella cartella dei video karaoke. Chi ha un video viene premiato per ultimo, e in Regia compare il pulsante per farlo partire.</span></div>`
     : `<div class="field"><label for="ap-cog">Cognome</label><input id="ap-cog" type="text" data-k="cognome" value="${esc(s.cognome)}"></div>
       <div class="field"><label for="ap-sop">Soprannome</label><input id="ap-sop" type="text" data-k="soprannome" value="${esc(s.soprannome)}"></div>
       ${sceltaVoce(s.voce).replace('Voce del tuo omino', 'Voce dell\'omino').replace('con la tua faccia', 'con la sua faccia').replace('urla con questa voce', 'urla con questa voce')}`}
@@ -1531,7 +1533,7 @@ function costruisciPassi() {
   const senza = P.filter(p => p.tipo === 'adulto' && p.presente && p.senza_pigiama);
   if (!senza.length) st.push({ k: 'nopegni' });
   senza.forEach(p => { st.push({ k: 'pegno', pid: p.id, g: 1 }); st.push({ k: 'pegno', pid: p.id, g: 2 }); });
-  const bimbi = P.filter(p => p.tipo === 'bimbo' && p.presente).sort((a, b) => a.eta - b.eta || a.nome.localeCompare(b.nome));
+  const bimbi = P.filter(p => p.tipo === 'bimbo' && p.presente).sort((a, b) => (a.video_premio ? 1 : 0) - (b.video_premio ? 1 : 0) || a.eta - b.eta || a.nome.localeCompare(b.nome));   // chi ha un video è premiato per ultimo
   if (bimbi.length) { st.push({ k: 'bimbiIntro' }); bimbi.forEach(p => st.push({ k: 'bimbo', pid: p.id })); st.push({ k: 'bimbiFine' }); }
   S.adm.cat.forEach(c => { st.push({ k: 'catTitle', c: c.id }); st.push({ k: 'catFinal', c: c.id }); st.push({ k: 'catWin', c: c.id }); });
   st.push({ k: 'famTitle' }, { k: 'famFinal' }, { k: 'famWin' }, { k: 'clAd' }, { k: 'fine' });
@@ -1550,7 +1552,7 @@ function etichettaPasso(s) {
   const n = s.pid ? nomeVisto(personaDi(s.pid) || { nome: '?' }) : '';
   return {
     intro: s.prima ? 'Apertura · pegni e bimbi' : 'Apertura della premiazione', pegniIntro: 'I pegni', nopegni: s.altro ? 'Ruota dei nomi · un altro giro?' : 'Tutti in pigiama · ruota dei nomi', pegno: s.extra ? `Pegno estratto · ${n}` : `Pegno ${s.g} di 2 · ${n}`,
-    bimbiIntro: 'Chiamata dei bimbi', bimbo: `Bimbo sul palco · ${n}`, bimbiFine: 'Tutti i bimbi insieme',
+    bimbiIntro: 'Chiamata dei bimbi', bimbo: `Bimbo sul palco · ${n}${s.pid && (personaDi(s.pid) || {}).video_premio ? ' · con video' : ''}`, bimbiFine: 'Tutti i bimbi insieme',
     catTitle: c, catFinal: `${c} · finalisti`, catWin: `${c} · vincitore`, famTitle: PREMIO_FAM, famFinal: PREMIO_FAM + ' · finaliste',
     famWin: PREMIO_FAM + ' · vincitrice', clAd: 'Classifica adulti', clFam: 'Classifica famiglie', fine: 'Buon anno!'
   }[s.k] || s.k;
@@ -1636,6 +1638,16 @@ function vistaShow() {
         : '<p class="small mute">Nessun brano karaoke: aggiungili nelle Impostazioni.</p>') : ''}
     </div>`;
   }
+  if (s.k === 'bimbo') {
+    const pb = personaDi(s.pid), vs = tv.vspec, mio = vs && vs.pid === s.pid && vs.at;
+    if (pb && pb.video_premio) extra = `<div class="col" style="margin-top:12px">
+      <div class="card" style="border-color:var(--pink)"><div class="tiny mute">Video di ${esc(nomeVisto(pb))}</div><b style="word-break:break-all">${esc(pb.video_premio)}</b></div>
+      ${mio ? `<div class="row"><button class="btn ghost grow" data-a="advspecpausa">${vs.pausa ? 'Riprendi' : 'Pausa'}</button><button class="btn grow" data-a="advspecstop">Ferma il video</button></div>
+        <button class="btn ghost full" data-a="advspec">Fai ripartire da capo</button>`
+      : `<button class="btn full" data-a="advspec" style="background:var(--pink);color:#2A1630">▶ Fai partire il video sulla TV</button>`}
+      <p class="tiny mute">Il video si prende dalla cartella dei video karaoke collegata alla TV. Parte a tutto schermo, la musica si ferma e a fine video la TV torna su ${esc(nomeVisto(pb))}.</p>
+    </div>`;
+  }
   if (s.k === 'catWin') {
     if (S.serata.spareggio_id) extra = `<div class="card col" style="margin-top:12px;border-color:var(--pink)"><b>Spareggio in corso</b><div class="small">Hanno votato ${z.spareggio_votanti ?? 0} / ${z.adulti_presenti ?? 0}</div>
         ${S.g.sp && S.me.presente ? (S.g.spVoto ? `<div class="tiny mute">Hai votato ${esc(nomeVisto(pers(S.g.spVoto)))}</div>` : `<div class="tiny mute">Vota anche tu:</div><div class="pchips">${S.g.sp.candidati.filter(id => id !== S.me.id).map(id => `<button class="pchip" data-a="gsp" data-v="${id}">${avatar(pers(id), 30)}<span>${esc(nomeVisto(pers(id)))}</span></button>`).join('')}</div>`) : ''}
@@ -1667,7 +1679,7 @@ async function azioneShow(a, v, el) {
       await caricaAdmin();
       const passi = passiPrima();
       const ripresa = !!tv.primaFatta;
-      await aggiornaTv({ steps: passi, i: 0, prima: true, draws: tv.draws || {}, estratti: tv.estratti || [], spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, indovinato: null, amore: 0, cheAmore: null, nomi: null, selfie: null, podio: 0 });
+      await aggiornaTv({ steps: passi, i: 0, prima: true, draws: tv.draws || {}, estratti: tv.estratti || [], spin: null, timer: null, card: null, karaoke: null, karaokeAt: null, vspec: null, indovinato: null, amore: 0, cheAmore: null, nomi: null, selfie: null, podio: 0 });
       A.carta = null; toast(ripresa ? 'Pegni e bimbi di nuovo sulla TV' : 'Pegni e bimbi sulla TV!');
       return true;
     }
@@ -1748,6 +1760,10 @@ async function azioneShow(a, v, el) {
     case 'adkaraoke': await aggiornaTv({ karaoke: +v, karaokeAt: null, karaokePausa: false }); return true;
     case 'adkaraokevia': await aggiornaTv({ karaokeAt: Date.now(), karaokePausa: false }); toast('Il video parte sulla TV'); return true;
     case 'adkaraokepausa': await aggiornaTv({ karaokePausa: !tv.karaokePausa }); return true;
+    case 'advspec': { const st = (tv.steps || [])[tv.i], pb = st && personaDi(st.pid); if (!pb || !pb.video_premio) return true;
+      await aggiornaTv({ vspec: { pid: pb.id, file: pb.video_premio, at: Date.now(), pausa: false } }); toast('Il video parte sulla TV'); return true; }
+    case 'advspecpausa': if (tv.vspec) await aggiornaTv({ vspec: { ...tv.vspec, pausa: !tv.vspec.pausa } }); return true;
+    case 'advspecstop': await aggiornaTv({ vspec: null }); return true;
     case 'adkaraokestop': await aggiornaTv({ karaoke: null, karaokeAt: null, karaokePausa: false }); return true;
     case 'adspareggio': {
       const p = A.pareggio; if (!p) return true;
@@ -1816,7 +1832,7 @@ async function azioneAdmin(a, v, el) {
     case 'adedit': {
       const p = personaDi(v);
       const ut = (S.adm.utenti || {})[p.id];
-      S.sheet = { tipo: 'adpersona', id: p.id, ptipo: p.tipo, nome: p.nome, cognome: p.cognome || '', soprannome: p.soprannome || '', eta: p.eta == null ? '' : String(p.eta), titolo: p.titolo_buffo || '', famiglia_id: p.famiglia_id, isMe: p.id === S.me.id, haAccount: !!p.user_id, voce: p.voce || null, auguri: p.auguri || '', presente: !!p.presente, senza_pigiama: !!p.senza_pigiama, assente: !!p.assente,
+      S.sheet = { tipo: 'adpersona', id: p.id, ptipo: p.tipo, nome: p.nome, cognome: p.cognome || '', soprannome: p.soprannome || '', eta: p.eta == null ? '' : String(p.eta), titolo: p.titolo_buffo || '', famiglia_id: p.famiglia_id, isMe: p.id === S.me.id, haAccount: !!p.user_id, voce: p.voce || null, auguri: p.auguri || '', presente: !!p.presente, senza_pigiama: !!p.senza_pigiama, assente: !!p.assente, video: p.video_premio || '',
         utente: ut || (p.tipo === 'adulto' && !p.user_id ? utenteSuggerito(p.nome, p.cognome) : ''), pin: ut ? '' : (p.tipo === 'adulto' ? pinCasuale() : ''), err: '' };
       return true;
     }
@@ -1860,7 +1876,7 @@ async function azioneAdmin(a, v, el) {
       if (nuovoUt && nuovoPin.length !== 6) { s.err = 'Il PIN dell\'account deve avere 6 cifre.'; return true; }
       if (!campi.nome) { s.err = 'Il nome è obbligatorio.'; return true; }
       if (bimbo) {
-        campi.eta = parseInt(s.eta, 10); campi.titolo_buffo = s.titolo.trim();
+        campi.eta = parseInt(s.eta, 10); campi.titolo_buffo = s.titolo.trim(); campi.video_premio = (s.video || '').trim() || null;
         if (isNaN(campi.eta) || campi.eta < 0 || campi.eta > 17) { s.err = 'Età tra 0 e 17 anni.'; return true; }
         if (!campi.titolo_buffo) { s.err = 'Il titolo buffo è obbligatorio.'; return true; }
       } else {
