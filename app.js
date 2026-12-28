@@ -2378,16 +2378,21 @@ async function preparaPerOcr(file) {
 // trova il totale nel testo letto dallo scontrino
 function leggiTotale(testo) {
   const righe = String(testo || '').toUpperCase().split(/\n+/).map(r => r.trim()).filter(Boolean);
+  // importi tipo 12,34 · 1.040,98 · 12.34 · 12, 34 (l'OCR a volte mette spazi o legge O al posto di 0)
   const RE = /(\d{1,3}(?:[.' ]\d{3})+|\d{1,5})\s?[,.]\s?(\d[\dO]|[O]\d)(?![\d])/g;
   const importi = r => {
     const out = []; let m; RE.lastIndex = 0;
     const s = r.replace(/€|EUR(?:O)?/g, ' ');
     while ((m = RE.exec(s))) {
-      const v = Number(m[1].replace(/[.' ]/g, '') + '.' + m[2].replace(/O/g, '0'));
+      const intero = m[1].replace(/[.' ]/g, ''), cent = m[2].replace(/O/g, '0');
+      const v = Number(intero + '.' + cent);
       if (isFinite(v) && v > 0 && v < 100000) out.push(v);
     }
     return out;
   };
+  // cifre con la virgola sbiadita, tipo "24 20": prendo l'ultima della riga
+  const RE2 = /(?:^|[^\d])(\d{1,4})(?:[,.]\s?|\s)(\d{2})(?!\d)(?!\s\d{2}(?!\d))/g;
+  const fine = r => { let m, ult = null; RE2.lastIndex = 0; while ((m = RE2.exec(r))) { ult = Number(m[1] + '.' + m[2]); RE2.lastIndex = m.index + m[0].length - 2; } return ult && ult > 0 ? [ult] : []; };
   const brutta = r => /RESTO|CONTANT|IVA|RESID|SCONTO|BUONO|PUNTI|RISPARM|ARTICOL|PEZZI|N\.\s?PZ/.test(r);
   const pesi = [
     [/TOTALE\s*(COMPLESSIVO|DOCUMENTO|DA\s*PAGARE|EURO|EUR|€)/, 5],
@@ -2398,22 +2403,32 @@ function leggiTotale(testo) {
   let migliore = null, vistoTotale = false;
   righe.forEach((r, i) => {
     if (/SUB\s*TOT/.test(r) || brutta(r)) return;
-    for (const [re, peso] of pesi) {
+    for (const [re, p] of pesi) {
       if (!re.test(r)) continue;
-      if (peso >= 3) vistoTotale = true;
+      if (p >= 3) vistoTotale = true;
       let v = importi(r);
-      if (!v.length && righe[i + 1] && !brutta(righe[i + 1])) v = importi(righe[i + 1]);
+      for (let j = i + 1; !v.length && j <= i + 2 && righe[j]; j++) if (!brutta(righe[j])) v = importi(righe[j]);
+      if (!v.length && p >= 3) for (let j = i; !v.length && j <= i + 2 && righe[j]; j++) if (j === i || !brutta(righe[j])) v = fine(righe[j]);
       if (!v.length) break;
       const val = v[v.length - 1];
-      if (!migliore || peso > migliore.p || (peso === migliore.p && val > migliore.v)) migliore = { v: val, p: peso };
+      if (!migliore || p > migliore.p || (p === migliore.p && val > migliore.v)) migliore = { v: val, p };
       break;
     }
   });
-  if (migliore && (migliore.p >= 3 || !vistoTotale)) return migliore.v;
+  if (migliore && migliore.p >= 3) return migliore.v;
+  // foto difficili: il totale compare più volte (totale, pagamento, importo pagato) ed è la cifra ripetuta più alta.
+  // Qui si accettano anche le cifre in fondo alla riga con la virgola sbiadita ("24 20").
+  const conta = {};
+  righe.filter(r => !brutta(r)).forEach(r => { new Set([...importi(r), ...fine(r)].map(v => v.toFixed(2))).forEach(k => { conta[k] = (conta[k] || 0) + 1; }); });
+  const ripetute = Object.keys(conta).filter(k => conta[k] >= 2 && Number(k) > 0).map(Number);
+  if (ripetute.length) return Math.max(...ripetute);
+  if (migliore && !vistoTotale) return migliore.v;
   if (vistoTotale) return null;   // c'è scritto "totale" ma la cifra non si legge: meglio chiederla
+  // niente parola "totale": prendo l'importo più grande, esclusi resto, contanti e IVA
   const tutti = righe.filter(r => !brutta(r)).flatMap(importi);
   return tutti.length ? Math.max(...tutti) : null;
 }
+
 function statoOcr(testo, perc) {
   const el = document.getElementById('sc-stato'); if (!el) return;
   el.querySelector('span').textContent = testo;
