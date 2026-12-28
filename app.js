@@ -341,6 +341,7 @@ async function caricaTutto() {
     await caricaFase();
     controllaPasskey().then(render);
     caricaGalleria().then(() => { if (!S.sheet) render(); }).catch(() => {});
+    caricaSpese().then(() => { if (!S.sheet) render(); }).catch(e => console.warn('spese', e));
   } catch (e) {
     console.error(e);
     toast(erroreLeggibile(e));
@@ -376,6 +377,14 @@ function ascoltaSerata() {
         if (S.sheet && S.sheet.tipo === 'galleria' && !S.sheet.apri) { S.sheet.righe = S.galleria; render(); }
         else if (!S.sheet && !scrive && S.tab === 'home') render();
       }, 2500);
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'scontrini' }, () => {
+      clearTimeout(S.speseTimer);
+      S.speseTimer = setTimeout(async () => {
+        try { await caricaSpese(); } catch (e) { return; }
+        const scrive = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+        if (!S.sheet && !scrive && S.tab === 'home') render();
+      }, 1500);
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'spareggi' }, () => {
       caricaSpareggio().catch(e => console.warn(e)).finally(render);
@@ -839,7 +848,7 @@ function vistaHome() {
   const fase = S.serata ? S.serata.fase : 'iscrizioni';
   const primaTv = S.serata.tv && S.serata.tv.prima && !['premiazione', 'fine'].includes(fase)
     ? `${cardSelfie()}<div class="card" style="text-align:center;border-color:var(--acc)"><div class="f" style="font-size:26px;color:var(--acc)">Occhi sulla TV!</div><p class="small">Pegni e premiazione dei bimbi in corso.${fase === 'votazioni' ? ' Puoi continuare a votare qui sotto.' : ''}</p></div>` : '';
-  if (fase !== 'iscrizioni') return primaTv + vistaSerata() + (['premiazione', 'fine'].includes(fase) ? '' : cardRicordi()) + (['attesa', 'pronostici', 'votazioni', 'votazioni_chiuse'].includes(fase) ? cardAuguri() : '');
+  if (fase !== 'iscrizioni') return primaTv + vistaSerata() + (['premiazione', 'fine'].includes(fase) ? '' : cardRicordi()) + (['attesa', 'pronostici', 'votazioni', 'votazioni_chiuse'].includes(fase) ? cardAuguri() : '') + cardSpese();
   {
     const v = contoAllaRovescia();
     const r = promemoria();
@@ -851,6 +860,7 @@ function vistaHome() {
         ${luci()}
       </div>
       ${cardRicordi()}
+      ${cardSpese()}
       <div class="card"><h3>Ciao ${esc(nomeVisto(S.me))}!</h3><p class="small mute">Fai parte della ${esc(nomeFamiglia(S.fam))}.</p></div>
       ${cardAuguri()}
       ${cardPasskey(true)}
@@ -938,6 +948,7 @@ function vistaSheet() {
     <div class="field"><label for="s-sopr">Soprannome (facoltativo)</label><input id="s-sopr" type="text" data-k="soprannome" value="${esc(s.soprannome)}"></div>
     ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ''}
     <button class="btn full" data-a="ssalvame" ${s.busy ? 'disabled' : ''}>Salva</button>`;
+  if (s.tipo === 'scontrino' || s.tipo === 'scontrinovedi') b = sheetSpese(s);
   if (s.tipo.startsWith('ad')) b = sheetAdmin(s);
   if (s.tipo === 'fam') b = `<h2>La tua famiglia</h2>
     <div class="field"><label for="s-fc">Cognome della famiglia</label><input id="s-fc" type="text" data-k="cognome" value="${esc(s.cognome)}"></div>
@@ -2009,6 +2020,7 @@ document.addEventListener('input', e => {
   if (!k) return;
   const dest = S.sheet || S.wiz;
   if (dest) dest[k] = e.target.value;
+  if (k === 'importo' && S.sheet) S.sheet.toccato = true;
 });
 
 document.addEventListener('keydown', e => {
@@ -2026,6 +2038,7 @@ document.addEventListener('change', async e => {
   if (tipo === 'visogal') { t.value = ''; await prendiViso(t.dataset.dest, { file }); render(); return; }
   if (tipo === 'adfoto') { t.value = ''; S.sheet.fotoNuova = true; try { await fotoAdmin(t.dataset.v, file); } catch (err) { toast(erroreLeggibile(err)); } S.sheet && (S.sheet.fotoNuova = false); render(); return; }
   if (tipo === 'ricordo') { const fs = [...t.files]; t.value = ''; aggiungiCoda(fs); return; }
+  if (tipo === 'scontrino') { t.value = ''; nuovoScontrino(file); return; }
   if (tipo === 'selfie') { t.value = ''; toast('Invio del selfie…'); try { await inviaSelfie(file); toast('Il tuo selfie è sulla TV!'); } catch (err) { toast(erroreLeggibile(err)); } return; }
   try {
     if (tipo === 'wizfoto') {
@@ -2195,6 +2208,7 @@ document.addEventListener('click', async e => {
       }
       case 'chiudisheet': S.sheet = null; break;
       default: {
+        if (a.startsWith('sc') && S.me) { if (!(await azioneSpese(a, v))) return; break; }
         if (a.startsWith('g') && S.me) { const r = await azioneSerata(a, v, el); if (!r) return; break; }
         if (!a.startsWith('ad') || !S.me || !S.me.is_admin) return;
         const r = await azioneAdmin(a, v, el);
@@ -2211,6 +2225,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && S.screen === 'main') {
     Promise.all([
       caricaFamiglia(),
+      caricaSpese().catch(() => {}),
       q(sb.from('serata').select('*').eq('id', 1).single()).then(x => { S.serata = x; })
     ]).then(caricaFase).then(render).catch(() => {});
   }

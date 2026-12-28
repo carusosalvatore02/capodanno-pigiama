@@ -236,6 +236,28 @@ body{background:radial-gradient(120% 60% at 50% -10%,#2B3A78 0%,rgba(27,35,70,0)
 .ricordi .pol em{font-style:normal;font-size:24px;display:grid;place-items:center;background:#E9E1D3}
 .ricordi .pol b{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:50%;background:rgba(11,16,48,.7);color:#fff;font-size:10px;display:grid;place-items:center}
 .ricordi .row{gap:8px;margin-bottom:8px}.ricordi .row .btn{font-size:15px;padding-left:8px;padding-right:8px}
+.spese-tot{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 4px}
+.spese-tot div{background:rgba(255,246,229,.06);border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:2px}
+.spese-tot span{font-size:12px;font-weight:800;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.spese-tot b{font-size:24px;color:var(--acc);font-variant-numeric:tabular-nums}
+.spese-tot em{font-style:normal;font-size:12px;color:var(--mute)}
+.spese-fam{margin-top:10px}
+.spese-fam summary{cursor:pointer;font-weight:800;font-size:14px;color:var(--acc);padding:6px 0}
+.spese-riga{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.spese-riga:last-child{border-bottom:0}
+.spese-riga em{display:block;font-style:normal;font-size:12px;color:var(--mute)}
+.tag.ok{background:rgba(127,224,160,.15);border-color:var(--ok);color:var(--ok)}
+.tag.ko{background:rgba(255,158,177,.12);border-color:var(--pink);color:var(--pink)}
+.spese-lista{display:grid;gap:6px;margin-top:10px}
+.spese-sc{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:rgba(255,246,229,.04);border:1px solid var(--line);border-radius:12px;padding:6px;color:var(--ink);font:inherit}
+.spese-sc img,.spese-sc i{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none;display:grid;place-items:center;font-style:normal;background:var(--bg2)}
+.spese-sc b{display:block;font-variant-numeric:tabular-nums}
+.spese-sc em{display:block;font-style:normal;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62vw}
+.sc-foto{width:100%;max-height:34vh;object-fit:contain;border-radius:14px;background:#000;margin:6px 0 10px}
+.sc-foto.grande{max-height:58vh}
+.sheet .up{display:grid;gap:6px;margin:0 0 12px;font-weight:800;font-size:14px}
+.sheet .up div{height:8px;border-radius:99px;background:rgba(255,246,229,.12);overflow:hidden}
+.sheet .up i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),#FF6B6B);border-radius:99px;transition:width .3s}
 .ricordi .up{display:grid;gap:6px;margin:0 0 12px;font-weight:800;font-size:14px}
 .ricordi .up div{height:8px;border-radius:99px;background:rgba(255,246,229,.12);overflow:hidden}
 .ricordi .up i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),#FF6B6B);border-radius:99px;transition:width .3s}
@@ -300,6 +322,7 @@ var b=document.querySelector('#avvio .barra i');if(b)b.style.animationDuration=(
 <script src="config.js"></script>
 <script src="omini.js"></script>
 <script src="viso.js"></script>
+<script src="spese.js"></script>
 <script src="app.js"></script>
 <script>
 if ('serviceWorker' in navigator) {
