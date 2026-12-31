@@ -880,7 +880,9 @@ function vistaFamiglia() {
     </div>
     <div class="card"><h3>Adulti</h3>${adulti.map(p => `<div class="member">${avatar(p)}<div class="grow"><b>${esc(p.nome)} ${esc(p.cognome || '')}</b>${p.soprannome ? `<div class="tiny mute">detto ${esc(p.soprannome)}</div>` : ''}</div>${p.id === S.me.id ? `<button class="chip" data-a="meedit">Modifica</button>` : '<span class="tag">Partner</span>'}</div>`).join('')}
       ${adulti.length < 2 ? `<p class="tiny mute" style="margin-top:8px">Il partner si iscrive dal suo telefono e sceglie "Unisciti".</p>` : ''}</div>
-    <div class="card"><h3>Bimbi</h3>${figli.length ? figli.map(k => `<div class="member">${avatar(k)}<div class="grow"><b>${esc(k.nome)}</b><div class="tiny mute">${k.eta} anni · ${esc(k.titolo_buffo)}</div></div>${aperte ? `<button class="chip" data-a="kedit" data-v="${k.id}">Modifica</button>` : ''}</div>`).join('') : '<p class="small mute">Nessun bimbo.</p>'}
+    <div class="card"><h3>Bimbi</h3>${figli.length ? figli.map(k => { const fp = k.foto_path && S.urls[k.foto_path]; return `<div class="member" style="flex-wrap:wrap">${avatar(k)}<div class="grow"><b>${esc(k.nome)}</b><div class="tiny mute">${k.eta} anni · ${esc(k.titolo_buffo)}</div></div>${aperte ? `<button class="chip" data-a="kedit" data-v="${k.id}">Modifica</button>` : ''}
+      <div class="kidpig">${fp ? `<img src="${esc(fp)}" alt="${esc(k.nome)} in pigiama">` : '<span>👕</span>'}<div class="grow"><b>Foto in pigiama</b><div class="tiny mute">${k.foto_path ? '✓ Caricata' : 'Serve per votare i pigiami'}</div></div>
+        ${aperte ? `<label class="chip filebtn" style="${k.foto_path ? '' : 'background:var(--acc);color:#1B2346;border-color:var(--acc)'}">${k.foto_path ? 'Cambia' : 'Carica'}<input type="file" accept="image/*" data-file="kidfoto" data-id="${k.id}"></label>` : ''}</div></div>`; }).join('') : '<p class="small mute">Nessun bimbo.</p>'}
       ${aperte ? `<button class="btn ghost full" style="margin-top:10px" data-a="knew">+ Aggiungi un figlio</button>` : `<p class="tiny mute" style="margin-top:8px">Iscrizioni chiuse: per modifiche chiedi a ${esc(C.ORGANIZZATORE || 'Salvatore')}.</p>`}</div>
     ${cardPasskey(false)}
     <button class="btn ghost full" data-a="esci">Esci dall'account</button>`;
@@ -2052,13 +2054,15 @@ document.addEventListener('change', async e => {
       toast('Foto di famiglia aggiornata'); render();
     }
     if (tipo === 'kidfoto') {
-      const p = personaDi(t.dataset.id);
+      const p = (S.adm && S.adm.persone && personaDi(t.dataset.id)) || (S.members || []).find(m => m.id === t.dataset.id);
+      if (!p) return;
       toast('Caricamento foto di ' + p.nome + '…');
       const blob = await riduci(file, 1000), vecchia = p.foto_path;
       const path = await caricaFoto(`${p.famiglia_id}/${p.id}-${Date.now()}.jpg`, blob);
       await q(sb.from('persone').update({ foto_path: path }).eq('id', p.id));
       await rimuoviFoto(vecchia);
-      p.foto_path = path; await preparaUrl([path]); aggiornaAvanzamento(false);
+      p.foto_path = path; await preparaUrl([path]); if (S.adm) aggiornaAvanzamento(false);
+      const mio = (S.members || []).find(m => m.id === p.id); if (mio && mio !== p) mio.foto_path = path;
       toast('Foto di ' + p.nome + ' salvata'); render();
     }
     if (tipo === 'mefoto') {
