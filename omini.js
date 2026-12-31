@@ -291,6 +291,8 @@ function crea(cont, opz) {
   let attivo = true;
   function frame(now) {
     if (!attivo) return;
+    if (document.body.classList.contains('video-on')) { requestAnimationFrame(frame); return; }   // c'è un video a tutto schermo sopra
+
     const W = cont.clientWidth, terra = opz.terra(), t = now / 1000;
     if (opz.modo === 'app' && !pausa && vivi.length < opz.max && now > prossimo && persone.length) { comparsa(); prossimo = now + 4000 + Math.random() * 4000; }
     const cb = cont.getBoundingClientRect(), kk = cb.width / (W || 1);

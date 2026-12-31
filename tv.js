@@ -764,10 +764,27 @@ function aggiornaStatoCartella() {
 }
 async function suonaVideoLocale(fh, at) {
   const file = await fh.getFile(); if (!T.video || T.video.at !== at) return;
-  const url = URL.createObjectURL(file);
+  // il video si legge tutto in memoria prima di partire: niente scatti se il disco o la cartella rallentano
+  let dati = file;
+  if (file.size < 600 * 1024 * 1024) { try { dati = new Blob([await file.arrayBuffer()], { type: file.type || 'video/mp4' }); } catch (e) { dati = file; } }
+  if (!T.video || T.video.at !== at) return;
+  const url = URL.createObjectURL(dati);
   const box = $('video'); box.style.display = 'block';
-  box.innerHTML = `<video id="kvideo" src="${url}" playsinline style="width:1280px;height:720px;object-fit:contain;background:#000;display:block"></video>`;
+  box.innerHTML = `<video id="kvideo" src="${url}" playsinline preload="auto" style="width:1280px;height:720px;object-fit:contain;background:#000;display:block"></video>`;
   const v = $('kvideo'); T.video.el = v; T.video.url = url;
+  // mentre il video è a tutto schermo, sotto si ferma tutto il resto (omini, scena, coriandoli): il portatile lavora solo per il video
+  document.body.classList.add('video-on');
+  // se l'immagine si inchioda (il tempo non avanza ma il video non è in pausa), lo sblocco
+  let ultimo = -1, fermo = 0;
+  T.video.guardia = setInterval(() => {
+    if (!T.video || T.video.el !== v) return;
+    const vuolePausa = v.dataset.pausa === '1';
+    if (v.paused && !vuolePausa && !v.ended) { v.play().catch(() => {}); return; }
+    if (v.paused || v.ended) { fermo = 0; return; }
+    if (Math.abs(v.currentTime - ultimo) < .05) { if (++fermo >= 3) { fermo = 0; try { v.currentTime = Math.min(v.duration || 1e9, v.currentTime + .1); } catch (e) { /* niente */ } v.play().catch(() => {}); } }
+    else fermo = 0;
+    ultimo = v.currentTime;
+  }, 1000);
   v.onended = () => chiudiVideo(true);
   v.onerror = () => { avvisoSpotify('Questo video non si apre: prova a convertirlo in MP4'); chiudiVideo(true); };
   v.volume = 1;
@@ -790,7 +807,7 @@ async function controllaVideo() {
   // video speciale alla premiazione di un bimbo (es. il montaggio per Dolce Attesa), dalla cartella dei video
   const vs = tv.vspec;
   if (s && s.k === 'bimbo' && vs && vs.at && vs.pid === s.pid && vs.file && T.videoFinito !== vs.at) {
-    if (T.video && T.video.at === vs.at) { if (T.video.el) { vs.pausa ? T.video.el.pause() : T.video.el.play().catch(() => {}); } return; }
+    if (T.video && T.video.at === vs.at) { const el = T.video.el; if (el) { el.dataset.pausa = vs.pausa ? '1' : ''; if (vs.pausa && !el.paused) el.pause(); else if (!vs.pausa && el.paused && !el.ended) el.play().catch(() => {}); } return; }
     const trova = () => T.videoLocali && T.videoLocali[normNome(vs.file)];
     let fh = trova();
     if (!fh && T.cartellaHandle) { try { await leggiCartella(T.cartellaHandle); aggiornaStatoCartella(); } catch (e) { console.warn(e); } fh = trova(); }
@@ -808,7 +825,7 @@ async function controllaVideo() {
   if (T.video && T.video.at === tv.karaokeAt) {         // pausa / riprendi dalla Regia
     const pl = T.video.player;
     if (pl && pl.pauseVideo) { try { tv.karaokePausa ? pl.pauseVideo() : pl.playVideo(); } catch (e) { /* niente */ } }
-    if (T.video.el) { tv.karaokePausa ? T.video.el.pause() : T.video.el.play().catch(() => {}); }
+    if (T.video.el) { const el = T.video.el; el.dataset.pausa = tv.karaokePausa ? '1' : ''; if (tv.karaokePausa && !el.paused) el.pause(); else if (!tv.karaokePausa && el.paused && !el.ended) el.play().catch(() => {}); }
     return;
   }
   let locale = fileDelBrano(vuole);
@@ -859,6 +876,8 @@ function chiudiVideo(finito) {
   const v = T.video; if (!v) return;
   if (finito) T.videoFinito = v.at;
   try { v.player && v.player.destroy(); } catch (e) { /* niente */ }
+  if (v.guardia) clearInterval(v.guardia);
+  document.body.classList.remove('video-on');
   try { if (v.el) { v.el.pause(); v.el.removeAttribute('src'); } if (v.url) URL.revokeObjectURL(v.url); } catch (e) { /* niente */ }
   T.video = null;
   const box = $('video'); box.style.display = 'none'; box.innerHTML = '';
@@ -1280,7 +1299,7 @@ async function avvia() {
     // una ruota non gira mai più di 5 secondi: se il blocco resta (es. passo cambiato a metà giro), si sblocca
     if (T.girando || T.girandoNomi) { if (!T.girandoDa) T.girandoDa = Date.now(); else if (Date.now() - T.girandoDa > 6000) { T.girando = false; T.girandoNomi = false; T.girandoDa = 0; } }
     else T.girandoDa = 0;
-    if (!T.girando && !T.girandoNomi && !T.rivelando) { try { disegna(); } catch (e) { console.warn(e); } }
+    if (!T.girando && !T.girandoNomi && !T.rivelando && !T.video) { try { disegna(); } catch (e) { console.warn(e); } }
   }, 2000);
   setInterval(async () => {   // se un aggiornamento in tempo reale si perde (Wi-Fi, PC in pausa), lo recupero da qui
     try { const s = await q(sb.from('serata').select('*').eq('id', 1).single()); if (s && JSON.stringify(s) !== JSON.stringify(T.serata)) suCambioSerata(s); } catch (e) { /* riprovo */ }
