@@ -145,6 +145,66 @@ async function caricaGalleria() {
   S.galleria = el;
   return el;
 }
+// ---------------------------------------------------------------- scarica tutto in un unico ZIP
+// Lo ZIP lo costruisce il service worker mentre il browser lo scarica: arriva nei Download come un file
+// normale, scritto man mano su disco, senza riempire la memoria del telefono (anche con centinaia di MB).
+const pesoFile = x => x.bytes || (x.b === 'selfie' ? 400 * 1024 : (x.tipo === 'video' ? 30 : 3) * 1024 * 1024);
+const mb = n => (n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0).replace('.', ',') + ' MB';
+// quali file ha già scaricato questa persona (solo informativo: si può sempre riscaricare tutto)
+S.scaricati = null;
+async function caricaScaricati() {
+  if (!S.me) return;
+  try { const r = await q(sb.from('scaricati').select('file_key').eq('persona_id', S.me.id)); S.scaricati = new Set(r.map(x => x.file_key)); }
+  catch (e) { console.warn('scaricati', e); if (!S.scaricati) S.scaricati = new Set(); }
+}
+async function segnaScaricati(chiavi) {
+  if (!S.me || !chiavi.length) return;
+  if (!S.scaricati) S.scaricati = new Set();
+  chiavi.forEach(k => S.scaricati.add(k));
+  const righe = chiavi.map(k => ({ persona_id: S.me.id, file_key: k }));
+  for (let i = 0; i < righe.length; i += 200) {
+    try { await q(sb.from('scaricati').upsert(righe.slice(i, i + 200), { onConflict: 'persona_id,file_key', ignoreDuplicates: true })); } catch (e) { console.warn('segna scaricati', e); }
+  }
+}
+const giaScaricato = x => !!(S.scaricati && S.scaricati.has(x.k));
+async function elencoZip(righe, solo) {
+  const ord = [...righe].sort((x, y) => (x.quando || '').localeCompare(y.quando || ''));
+  const scelti = ord.map((x, i) => ({ x, i })).filter(({ x }) => !solo || solo.has(x.k));
+  await Promise.all(['ricordi', 'selfie'].map(b => firma(b, scelti.filter(({ x }) => x.b === b).map(({ x }) => x.path))));
+  // la numerazione segue l'ordine di tutta la serata, così i file "nuovi" si mettono in fila con quelli già scaricati
+  return scelti.map(({ x, i }) => ({ k: x.k, name: String(i + 1).padStart(3, '0') + '-' + nomeFile(x), url: S.galUrl[chiaveFile(x.b, x.path)], quando: x.quando || null })).filter(f => f.url);
+}
+async function zipConServiceWorker(file, nome) {
+  const sw = navigator.serviceWorker && navigator.serviceWorker.controller; if (!sw) return false;
+  const id = uuid();
+  const ok = await new Promise(res => {
+    const ch = new MessageChannel(), t = setTimeout(() => res(false), 4000);
+    ch.port1.onmessage = e => { clearTimeout(t); res(!!(e.data && e.data.ok)); };
+    sw.postMessage({ tipo: 'zip', id, nome, file }, [ch.port2]);
+  });
+  if (!ok) return false;
+  const fr = document.createElement('iframe'); fr.style.display = 'none'; fr.src = 'scarica-tutto.zip?id=' + encodeURIComponent(id);
+  document.body.appendChild(fr); setTimeout(() => fr.remove(), 10 * 60 * 1000);
+  return true;
+}
+async function zipInMemoria(file, nome) {   // riserva, se il service worker non c'è (es. prima apertura)
+  const { downloadZip } = await import('./vendor/client-zip.js');
+  async function* sorgenti() { for (const f of file) { const r = await fetch(f.url); if (r.ok) yield { name: f.name, lastModified: f.quando ? new Date(f.quando) : new Date(), input: r }; } }
+  const blob = await downloadZip(sorgenti()).blob();
+  const url = URL.createObjectURL(blob), link = document.createElement('a');
+  link.href = url; link.download = nome; document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+async function scaricaTutto(righe, soloNuovi) {
+  const solo = soloNuovi ? new Set(righe.filter(x => !giaScaricato(x)).map(x => x.k)) : null;
+  const file = await elencoZip(righe, solo), nome = soloNuovi ? 'capodanno-in-pigiama-nuovi.zip' : 'capodanno-in-pigiama.zip';
+  if (!file.length) throw new Error('Nessun file da scaricare');
+  let come;
+  if (await zipConServiceWorker(file, nome)) come = 'sw';
+  else { await zipInMemoria(file, nome); come = 'memoria'; }
+  segnaScaricati(file.map(f => f.k));
+  return come;
+}
 const urlAnteprima = x => x && x.anteprima && S.galUrl[chiaveFile(x.b, x.anteprima)];
 S.galBlob = {};
 async function urlPieno(x) { await firma(x.b, [x.path]); return S.galUrl[chiaveFile(x.b, x.path)]; }
@@ -158,6 +218,7 @@ function nomeFile(x) {
   return `capodanno-in-pigiama-${(x.quando || '').slice(11, 19).replace(/:/g, '') || x.id.slice(0, 6)}.${est}`;
 }
 async function scaricaFile(x) {
+  segnaScaricati([x.k]);
   if (!S.galBlob[x.k]) { try { await preparaFile(x); } catch (e) { /* sotto: link diretto */ } }
   const blob = S.galBlob[x.k];
   if (blob) {
@@ -898,6 +959,16 @@ function vistaRegole() {
 }
 
 // ---- finestre
+function bottoniScarica(s) {
+  const tutti = s.righe, nuovi = S.scaricati ? tutti.filter(y => !giaScaricato(y)) : tutti;
+  const peso = l => mb(l.reduce((t, y) => t + pesoFile(y), 0)), dis = s.zipBusy ? 'disabled' : '';
+  if (s.zipBusy) return `<button class="btn full" disabled>Preparo il download…</button>`;
+  if (nuovi.length === tutti.length) return `<button class="btn full" data-a="galtutto" data-v="tutto" ${dis}>⬇️ Scarica tutto · ${tutti.length} file, circa ${peso(tutti)}</button>`;
+  return `${nuovi.length ? `<button class="btn full" data-a="galtutto" data-v="nuovi" ${dis}>⬇️ Scarica i nuovi · ${nuovi.length} file, circa ${peso(nuovi)}</button>`
+      : `<p class="small" style="color:var(--ok);font-weight:800;margin:4px 0">✓ Hai già scaricato tutto</p>`}
+    <button class="btn ghost full" data-a="galtutto" data-v="tutto" ${dis}>Scarica di nuovo tutto · ${tutti.length} file</button>
+    <p class="tiny mute">La spunta ✓ indica le foto e i video che hai già scaricato.</p>`;
+}
 function vistaGalleria(s) {
   const tit = '<h2>Foto e video della serata</h2>';
   if (!s.righe) return `${tit}<div class="center" style="padding:30px"><div class="spinner"></div></div>`;
@@ -916,11 +987,12 @@ function vistaGalleria(s) {
   const elim = s.righe.filter(puoEliminare), sel = s.sel || null, nSel = sel ? Object.keys(sel).length : 0;
   const cella = y => {
     const scelto = sel && sel[y.k], bloccata = sel && !puoEliminare(y);
-    return `<button data-a="${sel ? 'galsel' : 'galapri'}" data-v="${esc(y.k)}" ${bloccata ? 'disabled' : ''} style="position:relative;padding:0;border:0;background:var(--bg2);border-radius:10px;overflow:hidden;aspect-ratio:3/4;${bloccata ? 'opacity:.35' : ''}${scelto ? 'outline:3px solid var(--pink);outline-offset:-3px' : ''}">${urlAnteprima(y) ? `<img src="${esc(urlAnteprima(y))}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">` : '<span style="font-size:26px">🎬</span>'}${y.tipo === 'video' ? '<b style="position:absolute;right:6px;bottom:6px;background:rgba(11,16,48,.7);color:#fff;border-radius:999px;width:26px;height:26px;display:grid;place-items:center;font-size:12px">▶</b>' : ''}${sel && !bloccata ? `<b style="position:absolute;left:6px;top:6px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:15px;border:2px solid #fff;background:${scelto ? 'var(--pink)' : 'rgba(11,16,48,.45)'};color:#1B2346">${scelto ? '✓' : ''}</b>` : ''}</button>`;
+    return `<button data-a="${sel ? 'galsel' : 'galapri'}" data-v="${esc(y.k)}" ${bloccata ? 'disabled' : ''} style="position:relative;padding:0;border:0;background:var(--bg2);border-radius:10px;overflow:hidden;aspect-ratio:3/4;${bloccata ? 'opacity:.35' : ''}${scelto ? 'outline:3px solid var(--pink);outline-offset:-3px' : ''}">${urlAnteprima(y) ? `<img src="${esc(urlAnteprima(y))}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">` : '<span style="font-size:26px">🎬</span>'}${y.tipo === 'video' ? '<b style="position:absolute;right:6px;bottom:6px;background:rgba(11,16,48,.7);color:#fff;border-radius:999px;width:26px;height:26px;display:grid;place-items:center;font-size:12px">▶</b>' : ''}${!sel && giaScaricato(y) ? '<b title="Già scaricato" style="position:absolute;left:6px;top:6px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;background:var(--ok);color:#1B2346;box-shadow:0 1px 4px rgba(0,0,0,.4)">✓</b>' : ''}${sel && !bloccata ? `<b style="position:absolute;left:6px;top:6px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:15px;border:2px solid #fff;background:${scelto ? 'var(--pink)' : 'rgba(11,16,48,.45)'};color:#1B2346">${scelto ? '✓' : ''}</b>` : ''}</button>`;
   };
   const testa = sel
     ? `<p class="small mute">Tocca le foto e i video da eliminare${S.me.is_admin ? '' : ' (solo quelli caricati da te)'}.</p>`
     : `<p class="small mute">${s.righe.length ? `${nf} foto${nv ? ` e ${nv} video` : ''}. Tocca per aprire e scaricare.` : 'Ancora niente: carica la prima!'}</p>
+       ${s.righe.length ? bottoniScarica(s) : ''}
        ${elim.length ? `<button class="btn ghost full" data-a="galselon" style="color:var(--pink)">Elimina foto o video…</button>` : ''}`;
   const piede = sel ? `<div class="row" style="position:sticky;bottom:-20px;background:var(--bg);padding:10px 0;gap:8px">
       <button class="btn ghost grow" data-a="galseloff">Annulla</button>
@@ -2130,7 +2202,7 @@ document.addEventListener('click', async e => {
       }
       case 'galleria': {
         S.sheet = { tipo: 'galleria' }; render();
-        try { const righe = await caricaGalleria(); if (S.sheet && S.sheet.tipo === 'galleria') S.sheet.righe = righe; } catch (err) { toast(erroreLeggibile(err)); S.sheet = null; }
+        try { const [righe] = await Promise.all([caricaGalleria(), caricaScaricati()]); if (S.sheet && S.sheet.tipo === 'galleria') S.sheet.righe = righe; } catch (err) { toast(erroreLeggibile(err)); S.sheet = null; }
         break;
       }
       case 'galapri': {
@@ -2141,6 +2213,16 @@ document.addEventListener('click', async e => {
         break;
       }
       case 'galindietro': if (S.sheet) S.sheet.apri = null; break;
+      case 'galtutto': {
+        const s = S.sheet; if (!s || s.zipBusy || !s.righe) break;
+        s.zipBusy = true; render();
+        try {
+          const nuovi = v === 'nuovi', come = await scaricaTutto(s.righe, nuovi);
+          const nome = nuovi ? 'capodanno-in-pigiama-nuovi.zip' : 'capodanno-in-pigiama.zip';
+          toast(come === 'sw' ? `Download partito: trovi "${nome}" nei Download` : 'ZIP pronto: controlla i Download');
+        } catch (err) { toast('Download non riuscito: ' + erroreLeggibile(err)); }
+        s.zipBusy = false; break;
+      }
       case 'galscarica': { const x = (S.galleria || []).find(y => y.k === v); if (x) try { await scaricaFile(x); } catch (err) { toast(erroreLeggibile(err)); } break; }
       case 'galelimina': {
         const x = (S.galleria || []).find(y => y.k === v); if (!x || !S.sheet) break;
